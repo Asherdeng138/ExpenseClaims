@@ -31,6 +31,18 @@ The release page lists the SHA-256 of every file; check a download with `Get-Fil
 
 See [User guide · Upgrading, changing devices and backups](docs/user-guide.en.md#9-upgrading-changing-devices-and-backups).
 
+### What's new (Android 0.4.0 / Windows 0.5.0)
+
+- **Renamed iClaim, with a redesigned interface**: a new blue icon. The Windows program file is now `iClaim.exe`; your data folder stays the same.
+- **Home**: shows confirmed totals, receipts to check and recently confirmed receipts, in that order.
+- **Calendar budgets**: the calendar shows progress against the travel subsistence allowance and the monthly local travel allowance (pounds), with black for spent and red for over budget.
+- **Phone bottom bar**: Home, Calendar, Add, Export, Archive. You can archive straight after exporting.
+- **Batch management**: in both apps, select several or all receipts in the archive and the Recycle Bin, then move them to the Recycle Bin, restore them or delete them permanently. On Android, the archive, the Recycle Bin and All receipts also group receipts by month, so you can select by month, expense type or one by one. Permanent deletion asks twice; the Recycle Bin keeps receipts for 30 days.
+- **Faster scanning**: on Android, ML Kit results appear first, then automatic cropping and a finer scan run in the background without interrupting what you're typing. On Windows, duplicate checks and scanning of large files are faster.
+- **Fixes**: on Windows, moving to the next receipt straight after saving no longer shows a "discard changes" prompt, and saving retries automatically if the file is briefly locked.
+
+Data formats are unchanged on both platforms, so your receipts, calendar and settings carry over when you install over the old version. See the [changelog](docs/CHANGELOG.md) (Chinese) for full details.
+
 ## Features
 
 - **Language and currency**: switch in settings; kept after a restart (phone: settings button at the top right; computer: "Settings" at the bottom left). Each receipt keeps its own currency and nothing is converted. Changing the currency doesn't change saved receipts, and you can change one receipt's currency while editing it. Totals are shown per currency.
@@ -38,15 +50,15 @@ See [User guide · Upgrading, changing devices and backups](docs/user-guide.en.m
 - **Offline scanning**: the PP-OCRv6 engine reads the date, total paid and merchant on the device (Android also uses ML Kit; Windows falls back to Tesseract). Uncertain fields are left blank with tappable suggestions, and your own edits are never overwritten by a re-scan. With euros selected, it also understands `1.234,56`, `12,50 €` and receipt words such as Summe, Total TTC and Totale; with pounds those rules are off. A receipt marked only in the other currency is flagged for checking, never converted.
 - **Automatic cropping**: before reading, receipts are cropped, straightened and turned the right way up (both apps). On Android you can drag the corners in "Crop / straighten", and the exported PDF uses the cropped image; on Windows cropping is only used for reading and the export uses the original. Originals are always kept unchanged.
 - **Batch import**: on Android, pick several files and check them one by one, resuming later if you close the app; on Windows, drag files anywhere onto the window or paste a copied WeChat image. One file is one receipt; a multi-page PDF is one receipt.
-- **Calendar**: green for business trips, red for office days, blue for leave; mark ranges of dates. Separate from expense types.
+- **Calendar**: green for business trips, red for office days, blue for leave; mark ranges of dates. Separate from expense types. The calendar also shows progress against the travel subsistence and local travel allowances.
 - **Trip countries**: when marking a trip, choose the country and number of days. The UK is £50 a day; other countries in the company's Europe region use its daily subsistence rate in euros (e.g. Germany, France, the Netherlands €50; Switzerland and the Nordic countries €60; Italy, Spain, Poland and others €40). A receipt dated on a trip day switches to that country's currency, which you can change back.
 - **Allowance reminders** (reminders only; never block saving or exporting):
   - Travel subsistence: the country's daily rate × consecutive trip days, with any one day allowed to go over. A change of country, or an office, leave or unmarked day, starts a new trip; month and year boundaries don't. Only subsistence receipts in that country's currency count.
   - Local travel: £150 per calendar month, pound receipts only; hidden while the currency setting is euros.
   - Below the allowance it shows what's left; at it, fully used; above it, over.
-- **Home screen total**: choose the period (this month by default, last month, the month shown in the calendar, this year, all time) and expense type; remembered on the device.
+- **Home**: confirmed totals, receipts to check and recently confirmed receipts at a glance. For the total, choose the period (this month by default, last month, the month shown in the calendar, this year, all time) and expense type; remembered on the device.
 - **Export**: choose an expense type → date range → receipts, then get a combined PDF and an Excel file (details plus a summary by type, with no location column). Sorted by date, with Excel page numbers matching the PDF. File names follow the interface language, e.g. `2026-10-01_to_2026-10-31_Travel_Subsistence_Receipts.pdf` or `October_2026_Local_Travel_Summary.xlsx`. One export can mix currencies: each Excel row shows its currency and each currency is totalled separately. Only checked receipts can be exported.
-- **Archive and Recycle Bin** — Both apps support batch moves to the Recycle Bin, restoration and permanent deletion. Android also groups receipts by expense month and filters by category.
+- **Archive and Recycle Bin**: archive receipts after exporting. Both apps let you select several or all receipts, then move them to the Recycle Bin, restore them or delete them permanently; Android also lets you select by expense month and type, including in All receipts. Permanent deletion asks twice; the Recycle Bin keeps receipts for 30 days.
 - **Duplicate warnings**: the same original file, or the same date, merchant and amount, is flagged as a possible duplicate, and you decide whether to keep it.
 - **Backup**: both apps export a ZIP (originals + details + calendar). Windows can merge a backup back in; Android has no one-tap restore yet. Phone and computer backups aren't interchangeable.
 
