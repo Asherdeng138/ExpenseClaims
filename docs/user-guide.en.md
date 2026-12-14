@@ -2,7 +2,7 @@
 
 English | [中文](user-guide.md)
 
-BaoZhang (随手报账) is an offline receipt organiser for expense claims, for Android phones and Windows PCs. This guide covers Android 0.3.0 and Windows 0.4.0. The phone and the computer each keep their own data; they do not sync.
+BaoZhang (随手报账) is an offline receipt organiser for expense claims, for Android phones and Windows PCs. This guide covers Android 0.4.0 and Windows 0.5.0. The phone and the computer each keep their own data; they do not sync.
 
 ## 1. Download and install
 
@@ -19,7 +19,7 @@ Download from the [GitHub release page](https://github.com/Asherdeng138/ExpenseC
 
 | File | How to use it |
 | --- | --- |
-| `BaoZhang-Desktop-<version>.zip` (recommended) | Right-click → "Extract All" into an ordinary folder, then run `随手报账.exe` inside it. Keep the other files next to it, and don't run it from inside the ZIP. |
+| `BaoZhang-Desktop-<version>.zip` (recommended) | Right-click → "Extract All" into an ordinary folder, then run `iClaim.exe` inside it (`随手报账.exe` in 0.4.0 and earlier). Keep the other files next to it, and don't run it from inside the ZIP. |
 | `BaoZhang-Desktop-Setup-<version>.exe` | Installer. Installs for the current user only, needs no administrator rights, and adds Start menu and desktop shortcuts. |
 
 The app isn't signed with a commercial code-signing certificate, so Windows shows it as from an "Unknown publisher". After checking the SHA-256: if the browser says the file "isn't commonly downloaded", choose "Keep"; if Windows shows "Windows protected your PC", click "More info" → "Run anyway". If Windows Security reports a *threat* or *virus*, don't restore the file or turn off your antivirus; send the threat name to the author. See [Windows download and verification](windows-download.en.md).
@@ -101,7 +101,7 @@ The desktop app doesn't keep receipts in the program folder. They live in the cu
 
 1. Optionally, click "Back up all receipts" at the bottom left of the old version first, to keep a ZIP just in case.
 2. Close the old version.
-3. Extract the new ZIP and run `随手报账.exe`, or run the `Setup` installer.
+3. Extract the new ZIP and run `iClaim.exe`, or run the `Setup` installer.
 4. Your existing receipts, calendar marks and settings appear as before.
 
 Once the new version works, you can delete the old program files (the old portable EXE or the folder you extracted from an old ZIP). **Don't delete `%APPDATA%\baozhang-desktop`**: that's where your receipts are. To look at it, press Win + R, paste `%APPDATA%\baozhang-desktop` and press Enter. Uninstalling the installer version doesn't delete it either.

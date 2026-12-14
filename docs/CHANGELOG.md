@@ -2,6 +2,15 @@
 
 每次修改记录：改了什么、为什么、实际跑过的检查。基线快照：`../_backups/2026-10-13-baseline/`（含 `source-manifest.sha256`，签名文件单独在 `signing/`）。
 
+## 2026-12-14 · 发布 Android 0.4.0（versionCode 8）/ Windows 0.5.0
+
+- 版本号：Android 0.3.0 → 0.4.0、versionCode 7 → 8；Windows 0.4.0 → 0.5.0。以下“未发布”条目的界面和功能随本版发布。
+- Android 用原签名密钥签名，证书 SHA-256 `197e8692738193f76ab6ea875249217351bbe5930fe8f692a9bbf31b16a6463b`，与 0.3.0 相同；包名 `com.asher.baozhang` 不变，可直接覆盖安装。
+- Windows 程序名改为 `iClaim.exe`。打包后的 `package.json` 不含 `productName`，数据目录仍为 `%APPDATA%\baozhang-desktop`；安装版 `appId` 不变。
+- 本机实测：根目录 93 项 Node 测试（含 10 组 Android 浏览器测试）、Windows 21 项服务测试和 3 组浏览器测试、Electron 冒烟测试（源码与打包版，真实 OCR）通过；Android 11 项单元测试、lint 0 错误 6 警告；APK 通过 apksigner v2、`zipalign -c -P 16 4` 与 16 KB ELF 检查，aapt2 显示 versionCode 8。
+- Windows 覆盖安装实测：静默安装 GitHub 上的 Setup-0.4.0，再装 Setup-0.5.0，卸载项被同一条目替换为 iClaim 0.5.0，安装目录仍为 `%LOCALAPPDATA%\Programs\baozhang-desktop`，旧 `随手报账.exe` 与快捷方式被移除；用真实数据副本启动安装后的 0.5.0，35 张票据和 21 个日历日全部读出。测试后已卸载，本机数据与测试前逐文件一致。
+- 未验证：Android 真机/模拟器覆盖安装与相机、ML Kit、分享等原生功能（本机无设备）；Windows 安装包没有 Authenticode 签名（与以前相同）。
+
 ## 未发布 · 2026-12-14 · Windows 连续保存
 
 - 打包版测试复现了保存后立即选中下一张发票时出现的放弃修改弹窗。现在切换票据和导航会等待保存完成。保存失败后停留在原表单，保留输入供重试。
