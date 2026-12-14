@@ -1,10 +1,12 @@
-# BaoZhang (随手报账) · Android and Windows
+# iClaim (formerly BaoZhang) · Android and Windows
 
 English | [中文](README.md)
 
 An offline receipt organiser for expense claims: photograph or import receipts → read them on the device → check them yourself → manage them on a calendar → export a combined PDF and an Excel summary for one expense type. The interface switches between Chinese and British English, and the currency can be pounds (GBP) or euros (EUR). Data stays on your device: no account, no server, no cloud sync, and the phone and the computer are independent of each other.
 
 **See the [user guide](docs/user-guide.en.md)** for installing, settings, adding and checking receipts, the calendar and trip countries, allowances, exporting and backups.
+
+> The source now uses the name iClaim. The downloads below refer to published versions, so their screens and features may differ.
 
 ## Download
 
@@ -46,7 +48,7 @@ See [User guide · Upgrading, changing devices and backups](docs/user-guide.en.m
   - Below the allowance it shows what's left; at it, fully used; above it, over.
 - **Home screen total**: choose the period (this month by default, last month, the month shown in the calendar, this year, all time) and expense type; remembered on the device.
 - **Export**: choose an expense type → date range → receipts, then get a combined PDF and an Excel file (details plus a summary by type, with no location column). Sorted by date, with Excel page numbers matching the PDF. File names follow the interface language, e.g. `2026-10-01_to_2026-10-31_Travel_Subsistence_Receipts.pdf` or `October_2026_Local_Travel_Summary.xlsx`. One export can mix currencies: each Excel row shows its currency and each currency is totalled separately. Only checked receipts can be exported.
-- **Archive and Recycle Bin**: archive receipts after exporting; deleting from the archive moves them to the Recycle Bin, where they can be restored for 30 days.
+- **Archive and Recycle Bin** — Both apps support batch moves to the Recycle Bin, restoration and permanent deletion. Android also groups receipts by expense month and filters by category.
 - **Duplicate warnings**: the same original file, or the same date, merchant and amount, is flagged as a possible duplicate, and you decide whether to keep it.
 - **Backup**: both apps export a ZIP (originals + details + calendar). Windows can merge a backup back in; Android has no one-tap restore yet. Phone and computer backups aren't interchangeable.
 

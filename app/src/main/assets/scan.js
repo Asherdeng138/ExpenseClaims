@@ -3,31 +3,63 @@
  * Smart scan for the Android WebView: automatic crop + PP-OCRv6 recognition on top of
  * the original ML Kit result. Everything runs on the phone; the original photo is never
  * changed (only crop corners are stored with the attachment).
- * Uses globals from app.js: S, P, $, esc, t, call, toast, showEditor, persistFields, draftCurrency.
+ * Uses globals from app.js: S, P, $, esc, t, call, toast, refreshScanFields, fieldData, persistFields, draftCurrency.
  */
 const SmartScan=(()=>{
-  let enginePromise=null,running=0;
-  const FIELDS=['date','amount','merchant'];
-  function engine(){
-    if(!enginePromise)enginePromise=(async()=>{
-      if(typeof ort==='undefined'||typeof ReceiptOCR==='undefined'||typeof WebAssembly==='undefined')throw Error('ocr-unavailable');
-      ort.env.wasm.wasmPaths='/assets/ocr/';ort.env.wasm.numThreads=1;ort.env.wasm.proxy=false;
-      const get=async(u,type)=>{const r=await fetch(u);if(!r.ok)throw Error('missing '+u);return type==='text'?r.text():new Uint8Array(await r.arrayBuffer());};
-      const [det,rec,dict]=await Promise.all([get('/assets/ocr/det.onnx'),get('/assets/ocr/rec.onnx'),get('/assets/ocr/dict.txt','text')]);
-      return ReceiptOCR.createEngine({ort,det,rec,dict});
-    })().catch(e=>{enginePromise=null;throw e;});
-    return enginePromise;
+  let running = 0, worker = null, queue = Promise.resolve();
+  let useWorker = typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
+  const FIELDS = ['date','amount','merchant'];
+  const engine = ScanCore.engine;
+
+  async function inWorker(job) {
+    if (!worker) worker = new Worker('scan-worker.js');
+    let timer;
+    try {
+      return await new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(Error('scan-timeout')), 180000);
+        worker.onerror = event => { event.preventDefault(); reject(Error('worker-unavailable')); };
+        worker.onmessageerror = () => reject(Error('worker-unavailable'));
+        worker.onmessage = ({data}) => data.error ? reject(Error(data.error)) : resolve(data.result);
+        worker.postMessage(job);
+      });
+    } finally {
+      clearTimeout(timer);
+      worker.onmessage = worker.onerror = worker.onmessageerror = null;
+    }
   }
-  function loadImage(url){
-    return new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const x=c.getContext('2d');x.drawImage(im,0,0);
-      resolve({data:x.getImageData(0,0,c.width,c.height).data,width:c.width,height:c.height});};im.onerror=()=>reject(Error('图片无法读取'));im.src=url;});
+
+  // One model session per WebView. Avoid parallel inference when a crop is
+  // requested during the initial pass. Skip superseded work before decoding.
+  function processPhoto(job, current) {
+    const task = queue.then(async () => {
+      if (!current()) return;
+      if (useWorker) {
+        try { return await inWorker(job); }
+        catch (error) {
+          worker?.terminate();
+          worker = null;
+          if (error.message === 'scan-timeout') throw error;
+          // Some WebViews cannot load local assets or WASM inside a worker.
+          useWorker = false;
+        }
+      }
+      if (current()) return ScanCore.processImage(await loadImage(job.url), job);
+    });
+    queue = task.catch(() => {});
+    return task;
   }
-  function rotateImage(img,deg){
-    deg=((deg%360)+360)%360;if(!deg)return img;
-    const W=deg===180?img.width:img.height,H=deg===180?img.height:img.width,out=new Uint8ClampedArray(W*H*4);
-    for(let y=0;y<img.height;y++)for(let x=0;x<img.width;x++){let nx,ny;if(deg===90){nx=img.height-1-y;ny=x;}else if(deg===180){nx=img.width-1-x;ny=img.height-1-y;}else{nx=y;ny=img.width-1-x;}
-      const s=(y*img.width+x)*4,d=(ny*W+nx)*4;out[d]=img.data[s];out[d+1]=img.data[s+1];out[d+2]=img.data[s+2];out[d+3]=255;}
-    return {data:out,width:W,height:H};
+  async function loadImage(url) {
+    const im = new Image();
+    await new Promise((resolve, reject) => {
+      im.onload = resolve;
+      im.onerror = () => reject(Error('图片无法读取'));
+      im.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    const width = canvas.width = im.naturalWidth, height = canvas.height = im.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(im, 0, 0);
+    return { width, height, data: ctx.getImageData(0, 0, width, height).data };
   }
   const rawUrl=name=>'/preview/'+encodeURIComponent(name)+'?raw=1&v='+Date.now();
   const isImage=d=>d&&String(d.mime||'').startsWith('image/');
@@ -55,25 +87,31 @@ const SmartScan=(()=>{
   function setStatus(text){const el=$('smartScanStatus');if(el){el.textContent=text||'';el.classList.toggle('hidden',!text);}}
   async function run(index=0,quad=null,rotate=null){
     const d=S.draft?.documents?.[index];if(!isImage(d))return;
-    const key=draftKey(),token=++running;S.smartScanning=true;setStatus(t('正在自动裁剪并精细识别（约 10–30 秒），可以先核对其他内容…'));
+    const key=draftKey(),token=++running;
+    const current=()=>token===running&&key===draftKey()&&S.draft?.documents[index]?.name===d.name;
+    S.smartScanning=true;setStatus(t('正在自动裁剪并精细识别（约 10–30 秒），可以先核对其他内容…'));
     try{
-      const eng=await engine();let img=await loadImage(rawUrl(d.name));
-      const crop=quad?{quad:quad.map(([x,y])=>[x*img.width,y*img.height])}:(d.crop&&d.crop.quad&&!d.crop.auto?{quad:d.crop.quad.map(([x,y])=>[x*img.width,y*img.height])}:null);
-      let r=await ReceiptOCR.scanReceipt(eng,img,{crop:true,quad:crop&&crop.quad});
-      const rot=rotate??(d.crop?.rotate||0);
-      if(rot)r={...r,...await eng.recognize(rotateImage(r.image,rot))};
-      if(token!==running||key!==draftKey())return;
-      const cropOut=r.crop&&!r.crop.skipped?{quad:r.crop.quad.map(([x,y])=>[+(x/img.width).toFixed(5),+(y/img.height).toFixed(5)]),rotate:rot,auto:!quad}:(rot?{quad:[[0,0],[1,0],[1,1],[0,1]],rotate:rot,auto:!quad}:null);
-      call('setCrop',index,JSON.stringify(cropOut));d.crop=cropOut||undefined;
+      const r = await processPhoto({
+        url: rawUrl(d.name), quad: quad || (d.crop?.auto ? null : d.crop?.quad),
+        rotate: rotate ?? (d.crop?.rotate || 0), auto: !quad
+      }, current);
+      if (!current() || !r) return;
+      const cropOut = r.crop;
+      S.draft.documents[index].crop = cropOut || undefined;
+      call('setCrop', index, JSON.stringify(cropOut));
+      if (S.modal === 'editor') Object.assign(S.draft, fieldData());
       // Without an edit history (restored draft) every filled field counts as the user's.
       const fresh=P.parse(r.text,{currency:draftCurrency(S.draft)}),old=S.mlkitParsed||null,merged=merge(fresh,old),edited=S.userEdited||Object.fromEntries(FIELDS.map(k=>[k,!!S.draft[k]]));
       for(const k of FIELDS)if(!edited[k])S.draft[k]=(k==='merchant'?P.merchantLabel(merged[k],lang()):merged[k])||'';
       S.draft.ocr=r.text;S.parsed={...fresh,...merged};
       S.warnings=[...new Set([...(r.quality?.warnings||[]),...merged.warnings,...(S.extraWarnings||[])])];
       if(cropOut)S.warnings.unshift(cropOut.auto?'已自动裁剪发票区域；如裁剪不准，请点击“调整裁剪”。原图已保留。':'已按调整后的裁剪重新识别。原图已保留。');
-      showEditor();persistFields();call('updateDraft',JSON.stringify({ocr:r.text}));
+      if (S.modal === 'editor') refreshScanFields(edited);
+      const {date, amount, merchant, ocr} = S.draft;
+      const fields = S.modal === 'editor' ? fieldData() : {date, amount, merchant};
+      call('updateDraft', JSON.stringify({...fields, ocr}));
     }catch(e){
-      if(token===running)setStatus('');
+      if(!current())return;
       if(String(e.message)!=='ocr-unavailable')toast(t('精细识别未完成，已保留原识别结果：{message}',{message:tr(e.message||e)}));
     }finally{if(token===running){S.smartScanning=false;setStatus('');}}
   }
@@ -100,8 +138,9 @@ const SmartScan=(()=>{
     $('cropReset').onclick=()=>{quad=[[0,0],[1,0],[1,1],[0,1]];rotate=0;draw();};
     $('cropRotate').onclick=()=>{rotate=(rotate+90)%360;draw();};
     $('cropAuto').onclick=async()=>{const b=$('cropAuto');b.disabled=true;b.textContent=t('正在识别边缘…');
-      try{const eng=await engine(),img=await loadImage(rawUrl(d.name)),small=ReceiptOCR.scaleImage(img,1280),info=ReceiptOCR.receiptQuad(await eng.detect(small),small.width,small.height,small);
-        if(info)quad=info.quad.map(([x,y])=>[x/small.width,y/small.height]);else toast(t('没有找到文字区域，请手动拖动四个角'));draw();}
+      try{const detected=await processPhoto({url:rawUrl(d.name),edges:true},()=>box.isConnected);
+        if(!box.isConnected)return;
+        if(detected)quad=detected;else toast(t('没有找到文字区域，请手动拖动四个角'));draw();}
       catch(e){toast(t('自动识别边缘失败，请手动调整'));}finally{b.disabled=false;b.textContent=t('自动识别边缘');}};
     $('cropApply').onclick=()=>{
       const area=ReceiptOCR.polyArea(quad);if(area<0.02){toast(t('裁剪区域太小，请拖动四个角包住整张发票'));return;}
@@ -117,6 +156,7 @@ const SmartScan=(()=>{
     if(b.dataset.merchantcandidate){const i=$('editMerchant');if(i){i.value=b.dataset.merchantcandidate;const c=$('editConfirmed');if(c)c.checked=false;persistFields();}}
     if(b.dataset.crop!==undefined){e.stopPropagation();edit(+b.dataset.crop);}
   },true);
-  function reset(){running++;S.userEdited={};S.mlkitParsed=null;S.extraWarnings=[];S.smartScanning=false;}
-  return {run,edit,merge,reset,engine,isImage};
+  function cancel(){ running++; S.smartScanning=false; setStatus(''); }
+  function reset(){cancel();S.userEdited={};S.mlkitParsed=null;S.extraWarnings=[];}
+  return {run,edit,merge,cancel,reset,engine,isImage};
 })();

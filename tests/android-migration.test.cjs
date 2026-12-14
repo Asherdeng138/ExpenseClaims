@@ -35,3 +35,35 @@ test('Android trip country codes match the parser list',()=>{
  const P=require('../app/src/main/assets/parser.js'),codes=source.match(/COUNTRIES=new HashSet<>\(Arrays\.asList\(([^)]*)\)\)/)[1].match(/"([A-Z]{2})"/g).map(s=>s.slice(1,3));
  assert.deepEqual(codes,P.TRIP_COUNTRIES.map(c=>c.code));
 });
+
+test('Android batch move distinguishes archive and saved receipts and keeps the original archive flag',()=>{
+ const db=new DatabaseSync(':memory:');
+ try{
+  db.exec(table);
+  const insert=db.prepare('INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+  for(const [id,archived,deleted] of [['saved',0,0],['archived',23,0],['bin',18,42]]){
+   insert.run(id,'2026-12-12',150,'GBP','出差餐补','Cafe','York','','','[]',1,1,archived,deleted);
+  }
+  // Use the native update predicates. Never extend an existing recovery deadline.
+  const move=action=>{
+   const block=source.split('case "'+action+'":')[1].split('break;')[0];
+   assert.match(block,/values\.put\("deletedAt",now\)/);
+   assert.doesNotMatch(block,/values\.put\("archivedAt"/);
+   const where=block.match(/condition="([^"]+)"/)[1];
+   return db.prepare('UPDATE receipts SET deletedAt=100 WHERE id=? AND '+where);
+  };
+  const archive=move('trash'), saved=move('trashSaved');
+  assert.equal(archive.run('saved').changes,0);
+  assert.equal(saved.run('bin').changes,0);
+  assert.equal(saved.run('archived').changes,1);
+  assert.equal(saved.run('saved').changes,1);
+  assert.equal(saved.run('saved').changes,0);
+  const snapshot=()=>db.prepare('SELECT archivedAt,deletedAt FROM receipts ORDER BY id').all().map(r=>[r.archivedAt,r.deletedAt]);
+  assert.deepEqual(snapshot(),[[23,100],[18,42],[0,100]]);
+  const restore=source.split('case "recover":')[1].split('break;')[0];
+  assert.match(restore,/condition="deletedAt>"\+\(now-RETENTION_MS\)/);
+  assert.doesNotMatch(restore,/values\.put\("archivedAt"/);
+  db.prepare('UPDATE receipts SET deletedAt=0 WHERE deletedAt>?').run(42);
+  assert.deepEqual(snapshot(),[[23,0],[18,42],[0,0]]);
+ }finally{db.close();}
+});

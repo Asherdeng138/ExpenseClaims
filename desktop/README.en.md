@@ -1,6 +1,8 @@
-# BaoZhang · Windows desktop app
+# iClaim · Windows desktop app
 
 English | [中文](README.md)
+
+The current source builds `iClaim.exe`. References to the previous executable name below apply to earlier releases.
 
 The Windows desktop app (Electron). It shares its look and receipt-reading rules with the Android app. Language and currency are under "Settings" at the bottom left, and receipts are read offline on your computer; nothing is uploaded. For downloads and an overview see the [main README](../README.en.md); for step-by-step use see the [user guide](../docs/user-guide.en.md).
 

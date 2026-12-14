@@ -23,7 +23,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   });
   await page.clock.setFixedTime(new Date('2026-10-20T12:00:00'));
   await page.goto(process.env.BAOZHANG_UI_URL||pathToFileURL(path.resolve(__dirname,'../ui/index.html')).href);
-  await page.waitForSelector('body[data-ready=true]');assert.equal(await page.locator('[data-daytype]').count(),4);await page.locator('[data-day="2026-10-09"]').click();
+  await page.waitForSelector('body[data-ready=true]');await page.locator('button[data-tab=calendar]').click();assert.equal(await page.locator('[data-daytype]').count(),4);await page.locator('[data-day="2026-10-09"]').click();
   for(const type of ['office','holiday','','business']){await page.locator('[data-daytype="'+type+'"]').click();await page.locator('[data-daytype="'+type+'"].active').waitFor();assert.equal(await page.evaluate(()=>window.__marked.at(-1).type),type);}
   await page.locator('#markRange').click();await page.locator('#markFrom').fill('2026-10-09');await page.locator('#markTo').fill('2026-10-11');await page.locator('#markType').selectOption('business');await page.locator('#markForm button[type=submit]').click();
   assert.match(await page.locator('.trip-budget').innerText(),/£150\.00/);assert.equal(await page.locator('.trip-budget.over').count(),0);
@@ -53,7 +53,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   assert.match(await page.locator('.success-box').innerText(),/2026-10-01至2026-10-31_出差餐补报账_发票合集\.pdf/);assert.match(await page.locator('.success-box').innerText(),/_明细汇总\.xlsx/);
   await page.evaluate(()=>{window.__testState.receipts[0].amountMinor=10000;window.__testState.receipts[1].amountMinor=14000;});
   await page.locator('nav [data-tab=calendar]').click();await page.locator('#markRange').click();await page.locator('#markFrom').fill('2026-10-09');await page.locator('#markTo').fill('2026-10-13');await page.locator('#markType').selectOption('business');await page.locator('#markForm button[type=submit]').click();
-  assert.match(await page.locator('.trip-budget.under').innerText(),/£250\.00/);assert.match(await page.locator('.budget-reminder').innerText(),/还有 £10\.00 额度未使用/);
+  assert.match(await page.locator('.trip-budget.under').innerText(),/£250\.00/);assert.match(await page.locator('.budget-reminder').innerText(),/剩余 £10\.00/);
   await page.locator('[data-open=meal-test]').click();assert.match(await page.locator('#editorBudget .budget-reminder').innerText(),/还有 £10\.00 额度未使用/);await page.locator('#saveReceipt').click();assert.match(await page.locator('#toast').innerText(),/还有 £10\.00 额度未使用/);
   await page.locator('nav [data-tab=export]').click();await page.locator('[data-exportcat="2"]').click();assert.match(await page.locator('.budget-reminder').innerText(),/还有 £10\.00 额度未使用/);assert.equal(await page.locator('#generateExport').isDisabled(),false);
   await page.locator('nav [data-tab=inbox]').click();await page.locator('#editAmount').fill('110.00');assert.match(await page.locator('#editorBudget .trip-budget.full').innerText(),/额度已用满/);await page.locator('#saveReceipt').click();assert.match(await page.locator('#toast').innerText(),/额度已用满/);

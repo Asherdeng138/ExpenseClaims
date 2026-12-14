@@ -5,7 +5,7 @@ const CJK=/[一-鿿]/;
 (async()=>{const browser=await chromium.launch({headless:true,...(process.env.CHROME_EXECUTABLE?{executablePath:process.env.CHROME_EXECUTABLE}:{}),args:['--disable-gpu']});
  try{const page=await browser.newPage({viewport:{width:360,height:800}}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   const report=path.resolve(__dirname,'../verification');fs.mkdirSync(report,{recursive:true});
-  await page.goto(pathToFileURL(path.resolve(__dirname,'../app/src/main/assets/index.html')).href);await page.waitForSelector('.calendar-grid');await page.evaluate(()=>localStorage.clear());await page.reload();await page.waitForSelector('.calendar-grid');
+  await page.goto(pathToFileURL(path.resolve(__dirname,'../app/src/main/assets/index.html')).href);await page.locator('button[data-tab=calendar]').click();await page.waitForSelector('.calendar-grid');await page.evaluate(()=>localStorage.clear());await page.reload();await page.locator('button[data-tab=calendar]').click();await page.waitForSelector('.calendar-grid');
   // Fixed sample data: its merchants and notes are the user's own text and must never be translated.
   const seed=rows=>page.evaluate(rows=>{S.tab='calendar';S.month='2026-10';S.selectedDay='2026-10-09';window.onNative({type:'data',data:{receipts:rows,days:{'2026-10-09':'business','2026-10-10':'business'},draft:null}});},rows);
   const r=(id,date,category,amountMinor,currency,merchant='Shop')=>({id,date,category,amountMinor,currency,merchant,location:'',note:'',ocr:'',documents:[{name:id+'.jpg',mime:'image/jpeg',pages:1}]});
@@ -18,9 +18,9 @@ const CJK=/[一-鿿]/;
   await page.locator('#settingsButton').click();await page.locator('#settingLanguage').selectOption('en');await page.waitForFunction(()=>document.documentElement.lang==='en-GB');
   assert.equal(await page.locator('#modalTitle').innerText(),'Settings & help');await page.locator('#closeModal').click();
   const text=await page.locator('body').innerText();assert.ok(!CJK.test(text),'No Chinese left: '+[...text.split('\n')].filter(l=>CJK.test(l)).join(' | '));
-  assert.match(text,/Trip\s/);assert.match(text,/Leave/);assert.match(text,/October 2026/);assert.match(text,/Mon/);assert.match(text,/Tesco/);assert.match(text,/allowance/);assert.equal(await page.title(),'BaoZhang');
+  assert.match(text,/Trip\s/);assert.match(text,/Leave/);assert.match(text,/October 2026/);assert.match(text,/Mon/);assert.match(text,/Tesco/);assert.match(text,/allowance/);assert.equal(await page.title(),'iClaim');
   await page.screenshot({path:path.join(report,'settings-english-calendar-360.png')});
-  for(const tab of ['receipts','export','archive']){await page.locator(`[data-tab=${tab}]`).click();const main=await page.locator('body').innerText();assert.ok(!CJK.test(main),tab+': '+main.split('\n').filter(l=>CJK.test(l)).join(' | '));}
+  for(const tab of ['home','export','archive']){await page.locator(`[data-tab=${tab}]`).click();if(tab==='home')await page.click('#allSaved');const main=await page.locator('body').innerText();assert.ok(!CJK.test(main),tab+': '+main.split('\n').filter(l=>CJK.test(l)).join(' | '));}
   await page.locator('[data-tab=export]').click();await page.locator('[data-exportcat="2"]').click();const body=await page.locator('body').innerText();assert.ok(!CJK.test(body),body.split('\n').filter(l=>CJK.test(l)).join(' | '));assert.match(body,/Travel subsistence/);assert.match(await page.locator('.summary-strip').innerText(),/£120\.00 \+ €40\.00/,'Separate totals for each currency');assert.match(await page.locator('.export-name-hint').innerText(),/Travel_Subsistence_Receipts\.pdf/);
   await page.screenshot({path:path.join(report,'settings-english-export-360.png')});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'No sideways scrolling in English at 360px');
@@ -39,9 +39,9 @@ const CJK=/[一-鿿]/;
   // Back to pounds: reminders return; a saved euro receipt stays in euros and outside the allowance.
   await page.locator('#settingsButton').click();await page.locator('#settingCurrency').selectOption('GBP');await page.waitForFunction(()=>S.settings.currency==='GBP');await page.locator('#closeModal').click();await page.locator('[data-tab=calendar]').click();assert.equal(await page.locator('.trip-budget').count(),2);assert.match(await page.locator('.trip-budget').first().innerText(),/£120\.00/);
   // Settings survive a restart.
-  await page.locator('#settingsButton').click();await page.locator('#settingCurrency').selectOption('EUR');await page.waitForFunction(()=>S.settings.currency==='EUR');await page.reload();await page.waitForSelector('.calendar-grid');assert.equal(await page.evaluate(()=>document.documentElement.lang),'en-GB');assert.deepEqual(await page.evaluate(()=>S.settings),{language:'en',currency:'EUR'});assert.ok(!CJK.test(await page.locator('nav').innerText()));
+  await page.locator('#settingsButton').click();await page.locator('#settingCurrency').selectOption('EUR');await page.waitForFunction(()=>S.settings.currency==='EUR');await page.reload();await page.locator('button[data-tab=calendar]').click();await page.waitForSelector('.calendar-grid');assert.equal(await page.evaluate(()=>document.documentElement.lang),'en-GB');assert.deepEqual(await page.evaluate(()=>S.settings),{language:'en',currency:'EUR'});assert.ok(!CJK.test(await page.locator('nav').innerText()));
   // And back to Chinese, including text fixed in the page.
-  await page.locator('#settingsButton').click();await page.locator('#settingLanguage').selectOption('zh');await page.waitForFunction(()=>document.documentElement.lang==='zh-CN');await page.locator('#closeModal').click();assert.match(await page.locator('.brand').innerText(),/随手报账/);assert.match(await page.locator('.legend').innerText(),/出差/);
+  await page.locator('#settingsButton').click();await page.locator('#settingLanguage').selectOption('zh');await page.waitForFunction(()=>document.documentElement.lang==='zh-CN');await page.locator('#closeModal').click();assert.match(await page.locator('.brand').innerText(),/iClaim/);assert.match(await page.locator('.legend').innerText(),/出差/);
   assert.deepEqual(errors,[]);console.log('Android settings UI PASS: language switch, British text, currency per receipt, euro OCR rules, hidden allowances, separate totals, persistence (browser demo).');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

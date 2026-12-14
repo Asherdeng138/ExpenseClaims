@@ -8,6 +8,7 @@ android {
     buildToolsVersion '36.0.0'
     defaultConfig {
         applicationId 'com.asher.baozhang'
+        manifestPlaceholders = [launcherIcon: project.findProperty("iclaimIcon") == "mono" ? "@mipmap/ic_launcher_mono" : "@mipmap/ic_launcher"]
         minSdk 26
         targetSdk 36
         versionCode 7
@@ -25,7 +26,9 @@ android {
             }
         }
     }
-    buildTypes { release { minifyEnabled false; if (personalSigningFile.exists()) signingConfig signingConfigs.personal } }
+    buildTypes {
+        debug { applicationIdSuffix ".preview"; versionNameSuffix "-preview" }
+        release { minifyEnabled false; if (personalSigningFile.exists()) signingConfig signingConfigs.personal } }
     packaging { jniLibs { useLegacyPackaging = false } }
     testOptions { unitTests.returnDefaultValues = true }
 }

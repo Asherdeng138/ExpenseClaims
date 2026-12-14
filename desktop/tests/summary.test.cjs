@@ -11,7 +11,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   });
   await page.goto(pathToFileURL(path.resolve(__dirname,'../ui/index.html')).href);await page.waitForSelector('#summaryPeriod');
   const num=async()=>(await page.locator('.stat.green .stat-number').innerText()).replace(/\s/g,''),label=()=>page.locator('.stat.green .stat-label').innerText();
-  assert.equal(await num(),'£12.50','this month, confirmed only, trash excluded');assert.match(await label(),/^本月（\d{4}年\d{1,2}月） · 全部类别 · 已确认开支$/);
+  assert.equal(await num(),'£12.50','this month, confirmed only, trash excluded');assert.equal(await label(),'本月已确认');
   await page.selectOption('#summaryPeriod','lastMonth');assert.equal(await num(),'£7.00');
   await page.selectOption('#summaryPeriod','all');assert.equal(await num(),'£19.50');
   await page.selectOption('#summaryCategory','市内交通（地铁）');assert.equal(await num(),'£2.50');assert.match(await label(),/市内交通/);

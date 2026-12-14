@@ -4,6 +4,10 @@ const {createWorker}=require('tesseract.js'),{Store}=require('./service.cjs'),I1
 const L=zh=>I18N.t(store.settings().language,zh);
 let win,store,workerPromise,ppWorker=null,ppSeq=0,ppJobs=new Map(),lastExport='',lastExportIds=[],queue=Promise.resolve(),previewWin,previewReceiptId='';
 const testing=process.env.BAOZHANG_TEST_MODE==='1';
+if(!testing&&require('./package.json').name==='baozhang-desktop-preview'){
+  app.setPath('userData',path.join(app.getPath('appData'),'baozhang-desktop-preview'));
+  app.setName(require('./package.json').productName);
+}
 if(testing&&process.env.BAOZHANG_TEST_DATA)app.setPath('userData',process.env.BAOZHANG_TEST_DATA);
 const allowedURL=pathToFileURL(path.join(__dirname,'ui','index.html')).href;
 const viewerURL=pathToFileURL(path.join(__dirname,'ui','viewer.html')).href;
@@ -21,7 +25,7 @@ app.whenReady().then(async()=>{
  handler('list',async()=>{try{await store.purgeExpired();}catch(e){console.error("回收站清理失败，将重试：",e.message);}return store.list();});
  handler('settings',fields=>store.setSettings(fields));
  handler('archiveExport',async()=>{if(!lastExportIds.length)throw Error('请先成功导出发票');const result=await store.archive(lastExportIds);lastExportIds=[];return result;});
- handler('trash',ids=>store.trash(ids));handler('recover',ids=>store.recover(ids));handler('unarchive',ids=>store.unarchive(ids));
+ handler('trash',ids=>store.trash(ids));handler('recover',ids=>store.recover(ids));handler('purgeTrash',ids=>store.purgeTrash(ids));handler('unarchive',ids=>store.unarchive(ids));
  handler('choose',async category=>{const result=await choose({title:L('选择发票，可多选'),properties:['openFile','multiSelections'],filters:[{name:L('发票图片或 PDF'),extensions:['jpg','jpeg','png','webp','pdf']}]});return result.canceled?null:store.importFiles(result.filePaths,category);});
  handler('import',(files,category)=>store.importFiles(files,category));
  handler('importData',(sources,category)=>store.importSources(sources,category));
@@ -30,7 +34,7 @@ app.whenReady().then(async()=>{
  handler('preview',async id=>{
   const receipt=store.get(id);if(receipt.deletedAt)throw Error('请先恢复发票再查看原件');
   if(previewWin&&!previewWin.isDestroyed()){if(previewReceiptId!==id){previewReceiptId=id;await previewWin.loadURL(viewerURL);}previewWin.show();previewWin.focus();return true;}
-  previewReceiptId=id;previewWin=new BrowserWindow({parent:win,modal:false,width:760,height:880,minWidth:470,minHeight:420,title:L('发票原件')+' · '+receipt.filename,backgroundColor:'#e8ece7',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'viewer-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+  previewReceiptId=id;previewWin=new BrowserWindow({parent:win,modal:false,width:760,height:880,minWidth:470,minHeight:420,title:L('发票原件')+' · '+receipt.filename,backgroundColor:'#f6f5f5',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'viewer-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
   previewWin.webContents.setWindowOpenHandler(()=>({action:'deny'}));previewWin.webContents.on('will-navigate',(event,url)=>{if(url!==viewerURL)event.preventDefault();});previewWin.on('closed',()=>{previewWin=null;previewReceiptId='';});await previewWin.loadURL(viewerURL);return true;
  });
  const validViewer=event=>previewWin&&!previewWin.isDestroyed()&&event.sender===previewWin.webContents&&event.senderFrame.url===viewerURL;
@@ -65,13 +69,13 @@ app.whenReady().then(async()=>{
  };const task=ocrQueue.then(run,run);ocrQueue=task.catch(()=>{});return task;},false);
  handler('export',async q=>{lastExportIds=[];store.exportRows(q);const dest=await choose({title:L('选择导出文件夹'),properties:['openDirectory','createDirectory']});if(dest.canceled)return null;const result=await store.export(q,dest.filePaths[0],bytes=>{const image=nativeImage.createFromBuffer(bytes);if(image.isEmpty())throw Error('图片格式无法导出');return image.toPNG();});lastExport=result.folder;lastExportIds=result.receiptIds;return result;});
  handler('openExport',async()=>{if(lastExport&&!testing)await shell.openPath(lastExport);});
- handler('backup',async()=>{const result=await dialog.showSaveDialog(win,{title:L('备份全部发票和日历'),defaultPath:'BaoZhang-Backup-'+new Date().toISOString().slice(0,10)+'.zip',filters:[{name:L('报账备份'),extensions:['zip']}]});if(result.canceled)return null;return store.backup(result.filePath);});
+ handler('backup',async()=>{const result=await dialog.showSaveDialog(win,{title:L('备份全部发票和日历'),defaultPath:'iClaim-Backup-'+new Date().toISOString().slice(0,10)+'.zip',filters:[{name:L('报账备份'),extensions:['zip']}]});if(result.canceled)return null;return store.backup(result.filePath);});
  handler('restore',async()=>{const result=await dialog.showOpenDialog(win,{title:L('恢复电脑版备份（合并，不覆盖已有票据）'),properties:['openFile'],filters:[{name:L('报账备份'),extensions:['zip']}]});if(result.canceled)return null;return store.restore(result.filePaths[0]);});
- win=new BrowserWindow({width:1440,height:940,minWidth:1050,minHeight:720,title:L('随手报账 · 电脑版'),backgroundColor:'#f5f6f1',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+ win=new BrowserWindow({width:1440,height:940,minWidth:1050,minHeight:720,title:L('iClaim · 电脑版'),backgroundColor:'#ffffff',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),additionalArguments:/-Mono\.exe$/i.test(process.execPath)?['--iclaim-mono']:[],contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',(event,url)=>{if(url!==allowedURL)event.preventDefault();});
  win.webContents.on('will-prevent-unload',event=>{const choice=testing?0:dialog.showMessageBoxSync(win,{type:'question',buttons:[L('返回保存'),L('退出并放弃未保存修改')],defaultId:0,cancelId:0,title:L('还有未完成的操作'),message:L('当前有未保存的修改或正在识别的票据。'),detail:L('已保存的票据和原件会保留。退出会停止正在进行的识别。')});if(choice===1)event.preventDefault();});
  win.on('closed',()=>{if(previewWin&&!previewWin.isDestroyed())previewWin.close();if(workerPromise)workerPromise.then(w=>w.terminate()).catch(()=>{});if(ppWorker)ppWorker.terminate().catch(()=>{});});await win.loadURL(allowedURL);
  const maintenance=setInterval(()=>{queue=queue.then(()=>store.purgeExpired()).catch(e=>console.error('回收站清理失败',e.message));},60000);maintenance.unref();win.on('closed',()=>clearInterval(maintenance));
-}).catch(e=>{const english=I18N.translate('en',e.message);dialog.showErrorBox('随手报账启动失败 / BaoZhang could not start',english===e.message?e.message:e.message+'\n\n'+english);app.quit();});
+}).catch(e=>{const english=I18N.translate('en',e.message);dialog.showErrorBox('iClaim启动失败 / iClaim could not start',english===e.message?e.message:e.message+'\n\n'+english);app.quit();});
 app.on('window-all-closed',()=>app.quit());
 }

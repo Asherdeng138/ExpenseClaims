@@ -5,8 +5,8 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
  try{const page=await browser.newPage({viewport:{width:360,height:800}}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   const report=path.resolve(__dirname,'../verification');fs.mkdirSync(report,{recursive:true});
   await page.clock.setFixedTime(new Date('2026-10-20T12:00:00'));
-  await page.goto(pathToFileURL(path.resolve(__dirname,'../app/src/main/assets/index.html')).href);await page.waitForSelector('.calendar-grid');
-  await page.evaluate(()=>{localStorage.clear();localStorage.setItem('baozhang-demo',JSON.stringify({receipts:[],days:{},countries:{},draft:null}));});await page.reload();await page.waitForSelector('.calendar-grid');
+  await page.goto(pathToFileURL(path.resolve(__dirname,'../app/src/main/assets/index.html')).href);await page.locator('button[data-tab=calendar]').click();await page.waitForSelector('.calendar-grid');
+  await page.evaluate(()=>{localStorage.clear();localStorage.setItem('baozhang-demo',JSON.stringify({receipts:[],days:{},countries:{},draft:null}));});await page.reload();await page.locator('button[data-tab=calendar]').click();await page.waitForSelector('.calendar-grid');
   // Am I travelling, where, for how many days.
   await page.locator('#markDay').click();await page.locator('#markType').selectOption('business');assert.equal(await page.locator('#markCountry').inputValue(),'GB','UK by default');assert.match(await page.locator('#markDaily').innerText(),/£50\.00/);
   await page.locator('#markCountry').selectOption('DE');assert.match(await page.locator('#markDaily').innerText(),/德国出差每天餐补上限 €50\.00，按欧元 EUR计算/);
@@ -34,7 +34,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   await page.locator('[data-tab=calendar]').click();await page.locator('[data-day="2026-10-07"]').click();await page.waitForTimeout(5000);await page.locator('main .trip-budget').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(report,'trip-country-calendar-zh-360.png')});
   // English, and the screenshots for review.
   await page.locator('#settingsButton').click();await page.locator('#settingLanguage').selectOption('en');await page.waitForFunction(()=>document.documentElement.lang==='en-GB');await page.locator('#closeModal').click();
-  await page.locator('[data-day="2026-10-07"]').click();card=await page.locator('main .trip-budget').innerText();assert.match(card,/Germany · 3-day trip/);assert.match(card,/€50\.00 a day in Germany/);assert.match(card,/€104\.10 of the allowance is unused/);
+  await page.locator('[data-day="2026-10-07"]').click();card=await page.locator('main .trip-budget').innerText();assert.match(card,/Germany · 3-day trip/);assert.match(card,/€50\.00 a day in Germany/);assert.match(card,/€104\.10 left/);
   await page.locator('main .trip-budget').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(report,'trip-country-calendar-en-360.png')});
   await page.locator('#markDay').click();await page.locator('#markType').selectOption('business');await page.locator('#markCountry').selectOption('FR');await page.locator('#markDays').fill('4');
   assert.match(await page.locator('#markDaily').innerText(),/Daily subsistence allowance in France: €50\.00, worked out in Euros \(EUR\)/);assert.match(await page.locator('#markCountry option[value=CH]').innerText(),/Switzerland · €60\.00 a day/);
@@ -42,7 +42,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   await page.locator('#settingsButton').click();await page.locator('#settingLanguage').selectOption('zh');await page.waitForFunction(()=>document.documentElement.lang==='zh-CN');await page.locator('#closeModal').click();
   await page.locator('#markDay').click();await page.locator('#markCountry').selectOption('DE');await page.screenshot({path:path.join(report,'trip-country-mark-zh-360.png')});await page.locator('#closeModal').click();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'No sideways scrolling at 360px');
-  await page.reload();await page.waitForSelector('.calendar-grid');assert.equal(await page.evaluate(()=>S.countries['2026-10-10']),'CH','Countries survive a restart');
+  await page.reload();await page.locator('button[data-tab=calendar]').click();await page.waitForSelector('.calendar-grid');assert.equal(await page.evaluate(()=>S.countries['2026-10-10']),'CH','Countries survive a restart');
   assert.deepEqual(errors,[]);console.log('Android trips PASS: country and days, Europe-region euro allowances, currency follows the trip day, separate trips per country, English text, persistence (browser demo).');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

@@ -1,4 +1,4 @@
-# 随手报账（BaoZhang）代理工作规则
+# iClaim（原随手报账）代理工作规则
 
 本文件是本仓库的开发工作指南；委派规则见同目录 [DELEGATION.md](DELEGATION.md)。两份文件均为项目内独立文件，不依赖外部全局策略、符号链接或某位开发者的机器路径。
 
@@ -30,7 +30,7 @@
 
 | 层次 | 主要文件 | 职责 |
 | --- | --- | --- |
-| Android 界面 | `app/src/main/assets/index.html`、`app.js`、`style.css` | 原生 WebView 内的日历、批量逐张草稿核对、内置原件预览、发票管理和导出选择；无 `Native` 时切换为模拟预览 |
+| Android 界面 | `app/src/main/assets/index.html`、`app.js`、`style.css`、`appearance.css`、`archive-mobile.js`、`archive-ui.js`、`calendar-budgets.js` | 原生 WebView 内的日历、批量逐张草稿核对、内置原件预览、发票管理和导出选择；无 `Native` 时切换为模拟预览 |
 | Android 桥接 | `app/src/main/java/com/asher/baozhang/MainActivity.java` | WebViewAssetLoader、本地 `Native` 桥、单线程后台任务、系统相机/文件选择器、草稿与剩余批次持久化、原件预览事件、分享和文件夹保存 |
 | Android 附件/OCR | 同目录 `Documents.java` | 复制原件、大小/页数/路径校验、SHA-256、EXIF 旋转、PDF 渲染、内置 ML Kit 拉丁文/中文 OCR |
 | Android 批次 | 同目录 `BatchQueue.java` | 不可变逐张队列步骤；MainActivity 将当前进度、未处理原件与稳定 pendingId 保存在草稿中 |
@@ -39,10 +39,10 @@
 | Windows 主进程 | `desktop/main.cjs` | Electron 生命周期、受限 IPC、串行存储操作、文件对话框、本地 Tesseract OCR、运行时 HTTP/HTTPS 拦截 |
 | Windows 桥接 | `desktop/preload.cjs` | 通过 `contextBridge` 暴露限定的 `Desktop` API，提供文件选择、读写、OCR、导出与备份恢复 |
 | Windows 服务 | `desktop/service.cjs` | JSON 存储和原件目录、批量导入、去重、状态转换、PDF/Excel 导出、备份恢复 |
-| Windows 界面 | `desktop/ui/app.src.js`、`index.html`、`style.css` | 批量工作台、逐张编辑、PDF.js 预览/文本读取/栅格化、批量识别队列、日历和导出 |
+| Windows 界面 | `desktop/ui/app.src.js`、`index.html`、`style.css`、`appearance.css`、`archive-ui.js`、`calendar-budgets.js` | 批量工作台、逐张编辑、PDF.js 预览/文本读取/栅格化、批量识别队列、日历和导出 |
 | 票据解析 | `app/src/main/assets/parser.js`、`desktop/parser.cjs` | 日期/金额/商家候选值、警告、分币转换、货币格式与按币种合计、类别和筛选；两份必须相同（`tests/parser-sync.test.cjs` 检查） |
 | 语言 | `app/src/main/assets/i18n.js`、`desktop/i18n.cjs` | 以中文原文为键的英式英语对照表、带值消息的 `PATTERNS`、日期格式、页面固定文字翻译；两份必须相同。`tests/i18n.test.cjs` 扫描界面、服务、Java 和页面，任何没有英文的中文文案都会失败 |
-| 识别与裁剪 | `receipt-ocr.js`（Android assets 与 desktop 各一份，内容相同）、`app/src/main/assets/scan.js`、`desktop/ocr-worker.cjs` | 离线 PP-OCRv6（onnxruntime-web WASM）文字检测识别、按文字区域自动裁剪与透视矫正、方向校正；Android 先用 ML Kit 结果，再融合新结果；Windows 失败时回退 Tesseract |
+| 识别与裁剪 | `receipt-ocr.js`（Android assets 与 desktop 各一份，内容相同）、`app/src/main/assets/scan.js`、`scan-core.js`、`scan-worker.js`、`desktop/ui/recognition.js`、`desktop/ocr-worker.cjs` | 离线 PP-OCRv6（onnxruntime-web WASM）文字检测识别、按文字区域自动裁剪与透视矫正、方向校正；Android 先展示 ML Kit 结果，再融合精细识别结果。scan.js 串行调度并保护手填字段，scan-worker.js 在后台解码，scan-core.js 供后台和兼容路径共用。Windows 由 recognition.js 准备图片与 PDF，主进程调度 PP-OCR，失败时回退 Tesseract |
 | 构建与分发 | Gradle 文件、`Build-Windows.ps1`、`build.cmd`、`desktop/tools/`、`.github/workflows/`、`tools/` | Android 工具链/签名/对齐检查；桌面 OCR 模型准备、前端打包和 EXE；GitHub 发布脚本 |
 
 界面负责交互和预览，原生桥与服务负责持久化、文件访问和业务校验。修改桥接接口时，同时检查调用方、桥、实现和测试。导出资格不能只靠前端勾选状态保证。
@@ -163,7 +163,7 @@ Windows PDF 识别先读前 3 页的文本层；某页有效文字不足 35 字�
 主代理负责需求澄清、实现或委派、集成与最终验证。默认不使用子代理；复杂任务确有收益时可按需使用，规则详见 [DELEGATION.md](DELEGATION.md)。没有必要委派时主代理直接完成任务。
 
 
-归档与回收站：PDF/Excel 成功生成后可选择为本次导出的发票增加归档标记；日常列表、再次导出和餐补累计仍包含归档发票。两端有“归档与回收站”入口，可取消归档。从归档区删除才进入回收站，其他删除入口保持永久删除。回收站保留删除时间，30 × 24 小时内可恢复到归档区；期限不因重启或恢复备份而重新开始。到期后在启动或运行期间（约每分钟检查）清理信息和没有被其他记录引用的本机原件；程序关闭时不会执行清理，已导出的文件及独立备份不受影响。安卓数据库从 v1 非破坏升级到 v2；旧记录默认未归档。回收站记录不参与日常列表、导出及餐补统计。
+归档与回收站：PDF/Excel 成功生成后可选择为本次导出的发票增加归档标记；日常列表、再次导出和餐补累计仍包含归档发票。两端有“归档与回收站”入口，可取消归档。从归档区删除会进入回收站。安卓的“全部票据 → 批量管理”也可移入回收站，按费用年月和类别筛选。安卓未归档票据的普通详情删除和 Windows 工作台删除仍为永久删除。回收站保留删除时间，30 × 24 小时内可恢复到原状态；期限不因重启或恢复备份而重新开始。到期后在启动或运行期间（约每分钟检查）清理信息和没有被其他记录引用的本机原件；程序关闭时不会执行清理，已导出的文件及独立备份不受影响。安卓数据库从 v1 非破坏升级到 v2；旧记录默认未归档。回收站记录不参与日常列表、导出及餐补统计。
 
 
 市内交通按每个自然月 £150 累计（只统计英镑发票，设置选欧元时不显示）：已归档发票仍计入，待核对及回收站发票不计入。日历、编辑预览、确认保存及导出显示全月额度与超额提示；超额只提示，仍可保存和导出。部分日期或部分勾选不会按比例缩小月额度，也不会只统计选中发票。市内交通 PDF/Excel 文件名例：`2026年10月_市内交通报账_发票合集.pdf` / `_明细汇总.xlsx`；跨月使用 `2026年10月至11月`，跨年使用 `2026年12月至2027年1月`，月份根据导出界面选择的日期范围决定，文件名不写日。其他类别继续使用起止日期；Excel 内仍保留实际发票日期及所选导出范围。

@@ -106,3 +106,49 @@ test('old data with business days but no countries reads them as UK days',async(
  const store=await new Store(dir).init();assert.deepEqual(store.list().tripCountries,{},'Countries for non-business days or unknown codes are dropped');assert.equal(P.tripBudgets([],store.list().days,store.list().tripCountries)[0].country,'GB');
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+test('large imports hash all chunks, yield, and deduplicate within the same batch', async()=>{
+ const {root,store}=await setup();
+ try {
+  const bytes=Buffer.alloc(5*1024*1024+1,42);
+  bytes.write('%PDF-1.7');
+  const expected=require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  const input={name:'large.pdf',bytes};
+  let yielded=false;
+  setImmediate(()=>{yielded=true;});
+  const result=await store.importSources([input,input],P.CATEGORIES[0]);
+  assert.equal(yielded,true);
+  assert.equal(result.added.length,1);
+  assert.deepEqual(result.duplicates,['large.pdf']);
+  assert.equal(store.get(result.added[0]).sha256,expected);
+ } finally {await fs.rm(root,{recursive:true,force:true});}
+});
+
+test('batch trash validates every item, preserves shared originals and cleans backup on final deletion',async()=>{
+ const {root,store,file}=await setup();
+ try{
+  const {added:[id]}=await store.importFiles([file],P.CATEGORIES[0]);
+  const original=store.attachment(store.get(id)),next=store.list();
+  next.receipts.push(...['second','third'].map(other=>({...next.receipts[0],id:other})));
+  await store.commit(next);
+  await store.archive([id,'second','third']);
+  await store.trash([id,'second']);
+  const before=store.list();
+  for(const bad of [[],[id,'third'],[id,'missing']]){
+   await assert.rejects(()=>store.purgeTrash(bad));
+   assert.deepEqual(store.list(),before);
+  }
+  await store.recover([id,'second']);
+  assert.ok(store.list().receipts.every(r=>!r.deletedAt&&r.archivedAt));
+  await store.trash([id,'second']);
+  await store.purgeTrash([id,'second']);
+  assert.deepEqual(store.list().receipts.map(r=>r.id),['third']);
+  assert.deepEqual(await fs.readFile(original),await fs.readFile(file));
+  await store.trash(['third']);
+  await store.purgeTrash(['third']);
+  await assert.rejects(fs.stat(original),{code:'ENOENT'});
+  assert.equal(JSON.parse(await fs.readFile(store.file+'.bak','utf8')).receipts.length,0);
+  const reopened=await new Store(path.join(root,'data')).init();
+  assert.equal(reopened.list().receipts.length,0);
+  await fs.access(file);
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});

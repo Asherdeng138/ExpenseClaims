@@ -1,6 +1,7 @@
 // Language table: every Chinese string the app can show needs natural British English.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const I=require('../app/src/main/assets/i18n.js'),P=require('../app/src/main/assets/parser.js');
+Object.assign(I.EN,require('../app/src/main/assets/archive-mobile.js'));
 const root=path.resolve(__dirname,'..'),read=rel=>fs.readFileSync(path.join(root,rel),'utf8');
 const CJK=/[\u4e00-\u9fff]/;
 // Not interface text: stored category keys (shown via categoryLabel), the merchant key, demo sample data and Chinese file-name parts built beside an English branch.
@@ -19,7 +20,7 @@ function missingIn(rel,{quote="'",skipLine=()=>false,residual=true}={}){
 }
 const demo=line=>/TfL · 地铁|界面演示数据/.test(line),logOnly=line=>/console\.error/.test(line);
 test('Android and desktop language tables are identical',()=>assert.equal(read('app/src/main/assets/i18n.js'),read('desktop/i18n.cjs'),'Copy app/src/main/assets/i18n.js to desktop/i18n.cjs'));
-for(const [rel,opts] of [['app/src/main/assets/app.js',{skipLine:demo}],['app/src/main/assets/scan.js',{skipLine:l=>l.includes('a-z0-9一-')}],['desktop/ui/app.src.js',{}],['desktop/ui/viewer.js',{}],['desktop/service.cjs',{skipLine:logOnly}],['desktop/main.cjs',{skipLine:l=>l.includes('启动失败')||logOnly(l)}],['desktop/preload.cjs',{}],['desktop/ocr-worker.cjs',{}],['desktop/receipt-ocr.js',{residual:false}]])
+for(const [rel,opts] of [['app/src/main/assets/app.js',{skipLine:demo}],['app/src/main/assets/scan.js',{skipLine:l=>l.includes('a-z0-9一-')}],['desktop/ui/app.src.js',{}],['desktop/ui/recognition.js',{}],['app/src/main/assets/archive-ui.js',{}],['app/src/main/assets/archive-mobile.js',{}],['app/src/main/assets/calendar-budgets.js',{}],['desktop/ui/viewer.js',{}],['desktop/service.cjs',{skipLine:logOnly}],['desktop/main.cjs',{skipLine:l=>l.includes('启动失败')||logOnly(l)}],['desktop/preload.cjs',{}],['desktop/ocr-worker.cjs',{}],['desktop/receipt-ocr.js',{residual:false}]])
  test('every Chinese string is translated: '+rel,()=>assert.deepEqual(missingIn(rel,opts),[]));
 test('every parser warning and label is translated',()=>{
  const regexSource=/\(\?:|\\\\|\|/;
@@ -57,3 +58,5 @@ test('translation, plurals and British date formats',()=>{
  assert.equal(I.monthTitle('en',2026,10),'October 2026');assert.equal(I.monthTitle('zh',2026,10),'2026 年 10 月');assert.equal(I.dayTitle('en',10,9),'9 October');
  assert.deepEqual(I.weekdays('en'),['Mon','Tue','Wed','Thu','Fri','Sat','Sun']);assert.equal(I.weekdays('zh',true)[0],'周一');
 });
+
+test('archive selection and confirmation rules match on both platforms',()=>assert.equal(read('app/src/main/assets/archive-ui.js'),read('desktop/ui/archive-ui.js')));

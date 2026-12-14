@@ -18,11 +18,11 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   await page.locator('#appendFile').click();assert.equal(await remove.count(),1,'Can import after removing last image');
   await page.locator('#editMerchant').fill('Deletion regression merchant');
   await page.locator('#editConfirmed').check();await page.locator('#saveReceipt').click();
-  await page.locator('[data-tab="receipts"]').click();
+  await page.click('button[data-tab=home]');await page.click('#allSaved');
   const count=await page.locator('[data-receipt]').count();await page.locator('[data-receipt]').first().click();
   page.once('dialog',d=>d.dismiss());await page.locator('[data-delete]').click();assert.equal(await page.locator('[data-delete]').count(),1);
-  page.once('dialog',d=>d.accept());await page.locator('[data-delete]').click();assert.equal(await page.locator('[data-receipt]').count(),count-1);
-  await page.reload();await page.locator('[data-tab="receipts"]').click();assert.equal(await page.locator('[data-receipt]').count(),count-1,'Deletion persists');
+  page.once('dialog',d=>{page.once('dialog',last=>last.accept());return d.accept();});await page.locator('[data-delete]').click();assert.equal(await page.locator('[data-receipt]').count(),count-1);
+  await page.reload();await page.click('button[data-tab=home]');await page.click('#allSaved');assert.equal(await page.locator('[data-receipt]').count(),count-1,'Deletion persists');
   for(const width of [320,360,412]){await page.setViewportSize({width,height:800});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);}
   assert.deepEqual(errors,[]);console.log('PASS: cancel/confirm attachment removal, re-import, manual edits preserved, cancel/confirm receipt deletion, persistence, 320/360/412px layout. Browser demo bridge only; native verification pending.');
  } finally {await browser.close();}

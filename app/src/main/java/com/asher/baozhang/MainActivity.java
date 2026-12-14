@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
         // must also stay below status bars and above the keyboard/navigation bar.
         WindowCompat.setDecorFitsSystemWindows(getWindow(),false);
         FrameLayout safeArea=new FrameLayout(this);
-        safeArea.setBackgroundColor(Color.rgb(246,247,242));
+        safeArea.setBackgroundColor(Color.WHITE);
         web=new WebView(this);web.setTag("receipt-web");
         safeArea.addView(web,new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
@@ -216,6 +216,7 @@ public class MainActivity extends Activity {
             // A receipt still being drafted follows the new currency; saved receipts keep their own.
             if(draft!=null&&!draft.has("id")){draft.put("currency",currency);persistDraft();}
             emit("settings",new JSONObject().put("settings",MainActivity.this.settings()).put("draft",draft==null?JSONObject.NULL:draft));});}
+        @JavascriptInterface public boolean monoIcon(){return getApplicationInfo().icon==R.mipmap.ic_launcher_mono;}
         @JavascriptInterface public void ready(){submit(()->{try{purgeExpired();}catch(Exception e){emit("toast","回收站清理失败，稍后将重试");}data();resumeBatch();});}
         @JavascriptInterface public void capture(String category,boolean append){submit(()->{initDraft(category,append);runOnUiThread(()->launchCamera());});}
         @JavascriptInterface public void importFile(String category,boolean append){submit(()->{initDraft(category,append);draft.put("pickerAppend",append);persistDraft();runOnUiThread(()->launchImport());});}
@@ -236,7 +237,27 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void removeAttachment(int index){submit(()->{if(draft==null)throw new IOException("没有草稿");JSONArray a=draft.getJSONArray("documents");if(index<0||index>=a.length())throw new IOException("附件无效");String name=a.getJSONObject(index).getString("name");a.remove(index);persistDraft();if(!referenced(name))docs.remove(name);emit("draft",draft);});}
         @JavascriptInterface public void delete(String id){submit(()->{JSONObject r=store.get(id);if(draft!=null&&id.equals(draft.optString("id")))discard();store.delete(id);JSONArray a=r.getJSONArray("documents");for(int i=0;i<a.length();i++){String n=a.getJSONObject(i).getString("name");if(!referenced(n))docs.remove(n);}data();emit("toast","发票已删除");});}
         @JavascriptInterface public void archiveExport(){submit(()->{if(lastExportIds.isEmpty())throw new IOException("请先成功导出发票");store.archive(lastExportIds);lastExportIds.clear();data();emit("toast","本次导出的发票已归档");});}
-        @JavascriptInterface public void lifecycle(String id,String action){submit(()->{if(draft!=null&&id.equals(draft.optString("id")))throw new IOException("请先保存或放弃这张发票的草稿");purgeExpired();store.lifecycle(id,action);data();emit("toast",action.equals("trash")?"已移入回收站，可在 30 天内恢复":action.equals("recover")?"已恢复到归档区":"已取消归档，发票仍保留");});}
+        @JavascriptInterface public void lifecycle(String id,String action){
+            submit(()->updateArchive(Collections.singleton(id),action));
+        }
+        @JavascriptInterface public void lifecycleBatch(String json,String action){
+            submit(()->{
+                JSONArray values=new JSONArray(json);
+                if(values.length()>1000)throw new IOException("选择无效");
+                Set<String> ids=new HashSet<>();
+                for(int i=0;i<values.length();i++)ids.add(values.getString(i));
+                updateArchive(ids,action);
+            });
+        }
+        private void updateArchive(Set<String> ids,String action)throws Exception{
+            if(draft!=null && ids.contains(draft.optString("id")))throw new IOException("请先保存或放弃这张发票的草稿");
+            store.lifecycle(ids,action);
+            if("purgeTrash".equals(action)){
+                try {purgeExpired();} finally {data();}
+            } else data();
+            emit("toast",(action.equals("trash")||action.equals("trashSaved"))?"已移入回收站，可在 30 天内恢复":
+                action.equals("recover")?"已恢复所选票据":action.equals("purgeTrash")?"已永久删除":"已取消归档，发票仍保留");
+        }
         @JavascriptInterface public void markDays(String from,String to,String type,String country){submit(()->{store.markDays(from,to,type,country==null?"":country);data();emit("toast","日历状态已更新");});}
         @JavascriptInterface public void open(String receiptId,int index){submit(()->{JSONArray a=receiptId.equals("draft")?draft.getJSONArray("documents"):store.get(receiptId).getJSONArray("documents");JSONObject d=a.getJSONObject(index);emit("preview",d);});}
         @JavascriptInterface public void export(String json){submit(()->{lastExportIds.clear();JSONObject q=new JSONObject(json);String category=q.getString("category"),from=q.getString("from"),to=q.getString("to");if(!ReceiptStore.CATEGORIES.contains(category)||!from.matches("\\d{4}-\\d{2}-\\d{2}")||!to.matches("\\d{4}-\\d{2}-\\d{2}")||java.time.LocalDate.parse(to).isBefore(java.time.LocalDate.parse(from)))throw new IOException("请选择费用种类和有效日期范围");java.time.LocalDate.parse(from);JSONArray ids=q.getJSONArray("ids");Set<String> selected=new HashSet<>();for(int i=0;i<ids.length();i++)selected.add(ids.getString(i));List<JSONObject> rows=new ArrayList<>();for(String id:selected){JSONObject r=store.get(id);if(r.optLong("deletedAt")>0||!r.getString("category").equals(category)||r.getString("date").compareTo(from)<0||r.getString("date").compareTo(to)>0)throw new IOException("选中发票与分类或日期范围不符");rows.add(r);}rows.sort(Comparator.comparing((JSONObject r)->r.optString("date")).thenComparing(r->r.optString("id")));lastExport=exports.export(rows,category,from,to,language());lastExportIds=new HashSet<>(selected);JSONArray names=new JSONArray();for(File f:lastExport)names.put(f.getName());emit("exported",names);});}

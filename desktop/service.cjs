@@ -3,6 +3,15 @@ const {PDFDocument}=require('pdf-lib'),ExcelJS=require('exceljs'),{zipSync,unzip
 const P=require('./parser.cjs'),I18N=require('./i18n.cjs');
 const MAX_FILE=50*1024*1024,MAX_BACKUP=250*1024*1024;
 const safeText=(v,max=500)=>String(v??'').trim().slice(0,max);
+// Yield between large chunks so the Electron event loop can service other windows.
+async function importHash(bytes) {
+ const digest=crypto.createHash('sha256'),chunk=2*1024*1024;
+ for(let offset=0;offset<bytes.length;offset+=chunk){
+  if(offset)await new Promise(resolve=>setImmediate(resolve));
+  digest.update(bytes.subarray(offset,offset+chunk));
+ }
+ return digest.digest('hex');
+}
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 function checkCategory(v){if(!P.CATEGORIES.includes(v))throw Error('请先选择费用种类');return v;}
 function checkCurrency(v){if(!P.CURRENCIES.includes(v))throw Error('货币无效');return v;}
@@ -27,13 +36,14 @@ class Store{
  async importFiles(paths,category){return this.importSources(paths,category);}
  async importSources(paths,category){checkCategory(category);if(!Array.isArray(paths)||!paths.length||paths.length>100)throw Error('每批可导入 1–100 个文件');
  const next=this.list(),added=[],errors=[],duplicates=[],created=[];
+ const hashes=new Set(next.receipts.map(r=>r.sha256));
  for(const source of paths){let name='拖入的文件';try{const memory=typeof source!=='string';name=memory?safeText(source?.name,240):path.basename(source);const ext=path.extname(name).toLowerCase();if(!['.png','.jpg','.jpeg','.webp','.pdf'].includes(ext))throw Error('仅支持 JPG、PNG、WebP、PDF');let bytes;
  if(memory){if(!(source.bytes instanceof Uint8Array)||!source.bytes.byteLength||source.bytes.byteLength>MAX_FILE)throw Error('文件为空或超过 50 MB');bytes=Buffer.from(source.bytes);const valid=ext==='.pdf'?bytes.subarray(0,5).toString()==='%PDF-':ext==='.png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):ext==='.webp'?bytes.subarray(0,4).toString()==='RIFF'&&bytes.subarray(8,12).toString()==='WEBP':bytes[0]===255&&bytes[1]===216&&bytes[2]===255;if(!valid)throw Error('图片或 PDF 内容与文件格式不符');}
  else{const st=await fs.stat(source);if(!st.isFile()||st.size<=0||st.size>MAX_FILE)throw Error('文件为空或超过 50 MB');bytes=await fs.readFile(source);if(bytes.length>MAX_FILE)throw Error('文件超过 50 MB');}
- const sha=hash(bytes);if(next.receipts.some(r=>r.sha256===sha)){duplicates.push(name);continue;}
+ const sha=await importHash(bytes);if(hashes.has(sha)){duplicates.push(name);continue;}
  const id=crypto.randomUUID(),blob=id+ext;await fs.writeFile(path.join(this.docs,blob),bytes);created.push(blob);
  const r={id,blob,sha256:sha,filename:name,mime:ext==='.pdf'?'application/pdf':ext==='.png'?'image/png':ext==='.webp'?'image/webp':'image/jpeg',size:bytes.length,category,currency:next.settings.currency,date:'',amountMinor:null,merchant:'',location:'',note:'',ocrText:'',warnings:[],status:'pending',confirmed:false,createdAt:new Date().toISOString()};
- next.receipts.unshift(r);added.push(id);
+ next.receipts.unshift(r);hashes.add(sha);added.push(id);
  }catch(e){errors.push({name,message:e.message});}}
  try{if(added.length)await this.commit(next);}catch(e){for(const name of created)await fs.rm(path.join(this.docs,name),{force:true});throw e;}
  return {data:this.list(),added,errors,duplicates};}
@@ -59,6 +69,19 @@ class Store{
  async trash(ids,now=Date.now()){const set=checkIds(ids),next=this.list();for(const id of set){const r=next.receipts.find(r=>r.id===id);if(!r||!r.archivedAt)throw Error('只能从归档区移入回收站');r.deletedAt=r.deletedAt||now;}return this.commit(next);}
  async recover(ids,now=Date.now()){const set=checkIds(ids),next=this.list();for(const id of set){const r=next.receipts.find(r=>r.id===id);if(!r||!r.deletedAt||now-r.deletedAt>=30*86400000)throw Error('恢复期限已到，请刷新回收站');delete r.deletedAt;}return this.commit(next);}
  async unarchive(ids){const set=checkIds(ids),next=this.list();for(const id of set){const r=next.receipts.find(r=>r.id===id);if(!r||r.deletedAt)throw Error('请先恢复发票');delete r.archivedAt;}return this.commit(next);}
+ // Persist expiry for the entire validated selection before touching any files.
+ // A locked file can then be retried by the existing maintenance task, never restored.
+ async purgeTrash(ids){
+  const selection=checkIds(ids),next=this.list();
+  if(!selection.size)throw Error('选择无效');
+  const rows=next.receipts.filter(r=>selection.has(r.id));
+  if(rows.length!==selection.size||rows.some(r=>!r.deletedAt))throw Error('只能永久删除回收站内的票据');
+  const now=Date.now();
+  for(const r of rows){this.attachment(r);r.deletedAt=Math.min(r.deletedAt,now-30*86400000);}
+  await this.commit(next);
+  try{await this.purgeExpired(now);}catch{throw Error('回收站原件清理失败，下次将重试');}
+  return this.list();
+ }
  async purgeExpired(now=Date.now()){const expired=this.state.receipts.filter(r=>r.deletedAt&&now-r.deletedAt>=30*86400000);if(!expired.length)return false;const ids=new Set(expired.map(r=>r.id));for(const r of expired){if(!this.state.receipts.some(o=>!ids.has(o.id)&&o.blob===r.blob))await fs.rm(this.attachment(r),{force:true});}const next=this.list();next.receipts=next.receipts.filter(r=>!ids.has(r.id));await this.commit(next);await fs.copyFile(this.file,this.file+'.bak');return true;}
  async mark(from,to,type,country='GB'){if(!P.validDate(from)||!P.validDate(to)||to<from||!['business','office','holiday',''].includes(type))throw Error('日历范围无效');if(type==='business'&&!P.TRIP_COUNTRIES.some(c=>c.code===country))throw Error('出差国家无效');let day=new Date(from+'T00:00:00Z'),last=new Date(to+'T00:00:00Z');if((last-day)/86400000>730)throw Error('一次最多标记两年');const next=this.list();while(day<=last){const key=day.toISOString().slice(0,10);if(type)next.days[key]=type;else delete next.days[key];next.tripCountries=next.tripCountries||{};if(type==='business')next.tripCountries[key]=country;else delete next.tripCountries[key];day.setUTCDate(day.getUTCDate()+1);}return this.commit(next);}
  exportRows(q){checkCategory(q.category);if(!P.validDate(q.from)||!P.validDate(q.to)||q.to<q.from)throw Error('日期范围无效');const set=checkIds(q.ids);if(!set.size)throw Error('请勾选发票');
@@ -69,7 +92,7 @@ class Store{
  else{if(page>300)throw Error('一次最多合并 300 页');let image;try{image=r.mime==='image/jpeg'?await pdf.embedJpg(bytes):r.mime==='image/png'?await pdf.embedPng(bytes):await pdf.embedPng(await toPNG(bytes));}catch{image=await pdf.embedPng(await toPNG(bytes));}const p=pdf.addPage([595,842]),scale=Math.min(555/image.width,802/image.height),w=image.width*scale,h=image.height*scale;p.drawImage(image,{x:(595-w)/2,y:(842-h)/2,width:w,height:h});page++;}
  details.push({...r,pdfPages:first===page-1?String(first):first+'–'+(page-1)});}
  const language=this.state.settings.language,t=zh=>I18N.t(language,zh),category=P.categoryLabel(q.category,language),format=c=>'"'+P.CURRENCY_SYMBOLS[c]+'"#,##0.00';
- const wb=new ExcelJS.Workbook();wb.creator=t('随手报账');const sheet=wb.addWorksheet(t('发票明细'));
+ const wb=new ExcelJS.Workbook();wb.creator=t('iClaim');const sheet=wb.addWorksheet(t('发票明细'));
  sheet.columns=[{header:t('日期'),key:'date',width:15},{header:t('费用种类'),key:'category',width:23},{header:t('商家'),key:'merchant',width:30},{header:t('金额'),key:'amount',width:18},{header:t('货币'),key:'currency',width:10},{header:t('备注'),key:'note',width:35},{header:t('原文件名'),key:'filename',width:36},{header:t('合并 PDF 页码'),key:'pdfPages',width:18}];
  details.forEach(r=>{const currency=P.currencyOf(r);sheet.addRow({...r,category:P.categoryLabel(r.category,language),amount:r.amountMinor/100,currency}).getCell('amount').numFmt=format(currency);});
  // One total per currency: amounts in different currencies are never added together.

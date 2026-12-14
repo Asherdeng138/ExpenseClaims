@@ -1,7 +1,7 @@
 {
   "name": "baozhang-desktop",
   "version": "0.4.0",
-  "description": "随手报账电脑端",
+  "description": "iClaim 电脑端",
   "author": "Asher Deng",
   "license": "UNLICENSED",
   "private": true,
@@ -32,7 +32,7 @@
   },
   "build": {
     "appId": "com.asher.baozhang.desktop",
-    "productName": "随手报账",
+    "productName": "iClaim",
     "asar": false,
     "directories": {
       "output": "release"

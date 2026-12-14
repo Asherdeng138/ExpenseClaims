@@ -4,7 +4,7 @@ const {_electron:electron}=require('playwright');
  const root=path.resolve(__dirname,'..'),temp=await fs.mkdtemp(path.join(os.tmpdir(),'baozhang-multi-drop-'));let app,page;
  const packaged=process.env.BAOZHANG_PACKAGED==='1',errors=[];
  try{
-  app=await electron.launch({...(packaged?{executablePath:path.join(root,'release/win-unpacked/随手报账.exe'),args:[]}:{args:[root]}),env:{...process.env,BAOZHANG_TEST_MODE:'1',BAOZHANG_TEST_DATA:path.join(temp,'data')}});
+  app=await electron.launch({...(packaged?{executablePath:path.join(root,'release/win-unpacked/iClaim.exe'),args:[]}:{args:[root]}),env:{...process.env,BAOZHANG_TEST_MODE:'1',BAOZHANG_TEST_DATA:path.join(temp,'data')}});
   page=await app.firstWindow();page.on('pageerror',e=>errors.push(e.message));await page.waitForSelector('body[data-ready=true]');
   await page.evaluate(()=>{
    window.__multiBytes={};

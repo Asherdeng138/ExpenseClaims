@@ -13,7 +13,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
     save:async(id,f)=>{const x=state.receipts.find(o=>o.id===id);Object.assign(x,f,{amountMinor:f.amount?Math.round(Number(f.amount)*100):null,confirmed:f.confirmed,status:f.confirmed?'confirmed':'review'});return structuredClone(state);}};
   });
   await page.clock.setFixedTime(new Date('2026-10-20T12:00:00'));
-  await page.goto(pathToFileURL(path.resolve(__dirname,'../ui/index.html')).href);await page.waitForSelector('body[data-ready=true]');
+  await page.goto(pathToFileURL(path.resolve(__dirname,'../ui/index.html')).href);await page.waitForSelector('body[data-ready=true]');await page.locator('button[data-tab=calendar]').click();
   await page.locator('[data-day="2026-10-06"]').click();await page.locator('#markRange').click();await page.locator('#markType').selectOption('business');
   assert.equal(await page.locator('#markCountry').inputValue(),'GB');await page.locator('#markCountry').selectOption('DE');assert.match(await page.locator('#markDaily').innerText(),/德国出差每天餐补上限 €50\.00/);
   await page.locator('#markDays').fill('3');assert.equal(await page.locator('#markTo').inputValue(),'2026-10-08');
@@ -32,7 +32,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   await page.locator('nav [data-tab=calendar]').click();await page.locator('[data-day="2026-10-07"]').click();await page.waitForTimeout(6600);await page.screenshot({path:path.join(report,'desktop-trip-calendar-zh.png')});await page.locator('nav [data-tab=inbox]').click();
   // English and screenshots.
   await page.locator('#settingsBtn').click();await page.locator('#settingLanguage').selectOption('en');await page.waitForFunction(()=>document.documentElement.lang==='en-GB');await page.locator('#closeSettings').click();
-  await page.locator('nav [data-tab=calendar]').click();await page.locator('[data-day="2026-10-07"]').click();card=await page.locator('.trip-budget').innerText();assert.match(card,/Germany · 4-day trip/);assert.match(card,/€154\.10 of the allowance is unused/);
+  await page.locator('nav [data-tab=calendar]').click();await page.locator('[data-day="2026-10-07"]').click();card=await page.locator('.trip-budget').innerText();assert.match(card,/Germany · 4-day trip/);assert.match(card,/€154\.10 left/);
   await page.screenshot({path:path.join(report,'desktop-trip-calendar-en.png')});
   await page.locator('#markRange').click();await page.locator('#markCountry').selectOption('IT');assert.match(await page.locator('#markDaily').innerText(),/Italy: €40\.00/);await page.screenshot({path:path.join(report,'desktop-trip-mark-en.png')});await page.locator('#closeMark').click();
   await page.locator('nav [data-tab=export]').click();await page.locator('[data-exportcat="2"]').click();assert.match(await page.locator('.trip-budget').first().innerText(),/Germany/);

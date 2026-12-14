@@ -1,8 +1,10 @@
-# 随手报账 · Windows 电脑版
+# iClaim · Windows 电脑版
 
 [English](README.en.md) | 中文
 
 与手机版共用界面风格和解析规则的 Windows 桌面应用（Electron）。语言和货币可在左下角“设置”里切换，票据识别在本机离线完成，不上传任何数据。下载与功能总览见[根目录 README](../README.md)，使用步骤见[用户手册](../docs/user-guide.md)。
+
+当前源码构建的程序名为 `iClaim.exe`。下文的原程序名适用于已发布的旧版。
 
 ## 使用
 

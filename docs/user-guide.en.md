@@ -1,4 +1,4 @@
-# BaoZhang · User guide
+# iClaim (formerly BaoZhang) · User guide
 
 English | [中文](user-guide.md)
 
@@ -88,7 +88,10 @@ Local travel (Tube), Long-distance travel, Travel subsistence, Office supplies, 
 ## 8. Archive and Recycle Bin
 
 - After a successful export you can "Archive" the exported receipts. Archived receipts still appear in your lists and allowance totals, can be exported again, and can be unarchived.
-- Deleting an archived receipt in "Archive & Recycle Bin" moves it to the Recycle Bin, where you can "Restore to archive" within 30 days; after that it is removed automatically. Deleting anywhere else is permanent.
+- On Android, open Archive to switch between Archived and Recycle Bin. Open Home → All receipts → Manage to include receipts that have not been archived.
+- Select individual receipts or multiple expense months and filter by category. Each page holds up to 1,000 receipts. Changing the page or filter clears the selection. Permanently deleting an unarchived receipt in its normal detail view bypasses the Recycle Bin.
+- On Windows, use Archive & Recycle Bin. Deleting directly from the workbench remains permanent.
+- In both apps you can move, restore or permanently delete receipts in batches. Items stay in the Recycle Bin for 30 days. Restoration preserves their previous archive status. Permanent deletion from the Recycle Bin requires two confirmations and leaves exported files intact.
 
 ## 9. Upgrading, changing devices and backups
 

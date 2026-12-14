@@ -63,12 +63,53 @@ final class ReceiptStore extends SQLiteOpenHelper {
     synchronized void archive(Set<String> ids) throws Exception {
         SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{for(String id:ids){JSONObject r=get(id);if(r.optLong("deletedAt")>0)throw new IllegalArgumentException("发票已在回收站");ContentValues v=new ContentValues();v.put("archivedAt",r.optLong("archivedAt")>0?r.getLong("archivedAt"):System.currentTimeMillis());db.update("receipts",v,"id=?",new String[]{id});}db.setTransactionSuccessful();}finally{db.endTransaction();}
     }
-    synchronized void lifecycle(String id,String action) throws Exception {
-        JSONObject r=get(id);long now=System.currentTimeMillis(),deleted=r.optLong("deletedAt");ContentValues v=new ContentValues();
-        if(action.equals("trash")){if(r.optLong("archivedAt")==0)throw new IllegalArgumentException("只能从归档区移入回收站");v.put("deletedAt",deleted>0?deleted:now);}
-        else if(action.equals("recover")){if(deleted==0||now-deleted>=RETENTION_MS)throw new IllegalArgumentException("恢复期限已到，请刷新回收站");v.put("deletedAt",0);}
-        else if(action.equals("unarchive")){if(deleted>0)throw new IllegalArgumentException("请先恢复发票");v.put("archivedAt",0);}
-        else throw new IllegalArgumentException("操作无效");getWritableDatabase().update("receipts",v,"id=?",new String[]{id});
+    // Bound updates keep large selections atomic without building an unbounded IN clause.
+    synchronized void lifecycle(Set<String> ids, String action) {
+        if(ids.isEmpty() || ids.size()>1000) throw new IllegalArgumentException("选择无效");
+        long now=System.currentTimeMillis();
+        ContentValues values=new ContentValues();
+        String condition, error;
+        switch(action) {
+            // From All receipts, preserve archivedAt so recovery returns each
+            // receipt to its original state, even in mixed month selections.
+            case "trashSaved":
+                values.put("deletedAt",now);
+                condition="deletedAt=0";
+                error="发票已在回收站";
+                break;
+            case "trash":
+                values.put("deletedAt",now);
+                condition="archivedAt>0 AND deletedAt=0";
+                error="只能从归档区移入回收站";
+                break;
+            case "recover":
+                values.put("deletedAt",0);
+                condition="deletedAt>"+(now-RETENTION_MS);
+                error="恢复期限已到，请刷新回收站";
+                break;
+            case "unarchive":
+                values.put("archivedAt",0);
+                condition="archivedAt>0 AND deletedAt=0";
+                error="请先恢复发票";
+                break;
+            case "purgeTrash":
+                // Make the selected trash immediately eligible for the normal, reference-safe
+                // cleanup. Interrupted file removal is retried by maintenance or on startup.
+                values.put("deletedAt",now-RETENTION_MS);
+                condition="deletedAt>0";
+                error="只能永久删除回收站内的票据";
+                break;
+            default: throw new IllegalArgumentException("操作无效");
+        }
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for(String id:ids) {
+                if(db.update("receipts",values,"id=? AND "+condition,new String[]{id})!=1)
+                    throw new IllegalArgumentException(error);
+            }
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
     }
     synchronized void delete(String id){getWritableDatabase().delete("receipts","id=?",new String[]{id});}
     synchronized JSONObject days() throws Exception {
