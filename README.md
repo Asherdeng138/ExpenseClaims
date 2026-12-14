@@ -6,19 +6,17 @@
 
 **使用方法见 [用户手册](docs/user-guide.md)**（安装、设置、添加与核对发票、日历与出差国家、额度、导出、备份）。
 
-> 当前源码使用 iClaim 名称。下方下载链接仍指向已发布的版本，界面和功能可能有所不同。
-
 ## 下载最新版
 
 **[下载最新版 →](https://github.com/Asherdeng138/ExpenseClaims/releases/latest)**（无需登录）
 
-当前版本：**Android 0.3.0 / Windows 0.4.0**（2026-11-07）
+当前版本：**Android 0.4.0 / Windows 0.5.0**（2026-12-14）
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
-| Android | `BaoZhang-0.3.0.apk` | Android 8.0 及以上；签名与旧版相同，**直接覆盖安装，不要卸载旧版**（卸载会清空手机上的发票） |
-| Windows | `BaoZhang-Desktop-0.4.0.zip`（**推荐**） | Windows 10/11 64 位；完整解压后运行其中的 `随手报账.exe`，沿用原数据目录 |
-| Windows | `BaoZhang-Desktop-Setup-0.4.0.exe` | 安装版：只装到当前用户，无需管理员，带开始菜单和桌面快捷方式；卸载不删除票据 |
+| Android | `BaoZhang-0.4.0.apk` | Android 8.0 及以上；签名与旧版相同，**直接覆盖安装，不要卸载旧版**（卸载会清空手机上的发票） |
+| Windows | `BaoZhang-Desktop-0.5.0.zip`（**推荐**） | Windows 10/11 64 位；完整解压后运行其中的 `iClaim.exe`，沿用原数据目录 |
+| Windows | `BaoZhang-Desktop-Setup-0.5.0.exe` | 安装版：只装到当前用户，无需管理员，带开始菜单和桌面快捷方式；卸载不删除票据 |
 
 从 Windows 0.4.0 起不再提供便携版 EXE：它每次启动要先静默解压约 600 MB，长时间没有窗口，且常被浏览器或 Windows 安全拦截。
 

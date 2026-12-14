@@ -6,19 +6,17 @@ An offline receipt organiser for expense claims: photograph or import receipts �
 
 **See the [user guide](docs/user-guide.en.md)** for installing, settings, adding and checking receipts, the calendar and trip countries, allowances, exporting and backups.
 
-> The source now uses the name iClaim. The downloads below refer to published versions, so their screens and features may differ.
-
 ## Download
 
 **[Download the latest release →](https://github.com/Asherdeng138/ExpenseClaims/releases/latest)** (no sign-in needed)
 
-Current version: **Android 0.3.0 / Windows 0.4.0** (2026-11-07)
+Current version: **Android 0.4.0 / Windows 0.5.0** (2026-12-14)
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| Android | `BaoZhang-0.3.0.apk` | Android 8.0 or later. Signed with the same key as earlier versions: **install over the old version, don't uninstall it** (uninstalling deletes the receipts on your phone). |
-| Windows | `BaoZhang-Desktop-0.4.0.zip` (**recommended**) | Windows 10/11, 64-bit. Extract the whole ZIP, then run `随手报账.exe` inside it. Uses your existing data folder. |
-| Windows | `BaoZhang-Desktop-Setup-0.4.0.exe` | Installer: current user only, no administrator rights, Start menu and desktop shortcuts. Uninstalling keeps your receipts. |
+| Android | `BaoZhang-0.4.0.apk` | Android 8.0 or later. Signed with the same key as earlier versions: **install over the old version, don't uninstall it** (uninstalling deletes the receipts on your phone). |
+| Windows | `BaoZhang-Desktop-0.5.0.zip` (**recommended**) | Windows 10/11, 64-bit. Extract the whole ZIP, then run `iClaim.exe` inside it. Uses your existing data folder. |
+| Windows | `BaoZhang-Desktop-Setup-0.5.0.exe` | Installer: current user only, no administrator rights, Start menu and desktop shortcuts. Uninstalling keeps your receipts. |
 
 From Windows 0.4.0 the portable EXE is no longer provided: each time it started it silently unpacked about 600 MB with no window for a long time, and browsers and Windows Security often blocked it.
 

@@ -55,7 +55,7 @@ Windows PDF 识别先读前 3 页的文本层；某页有效文字不足 35 字�
 
 | 项目 | Android | Windows |
 | --- | --- | --- |
-| 当前版本 | `app/build.gradle`：0.3.0，versionCode 7 | `desktop/package.json`：0.4.0 |
+| 当前版本 | `app/build.gradle`：0.4.0，versionCode 8 | `desktop/package.json`：0.5.0 |
 | 平台基线 | 最低 API 26，编译/目标 API 36；arm64-v8a、x86_64 | Windows 10/11 x64，Electron NSIS 安装版（当前用户）与文件夹 ZIP；0.3.1 及以前为 portable EXE |
 | 持久化 | 应用私有目录中的 `receipts.db`、`documents/`、`draft.json` | `app.getPath('userData')/data/receipts.json`、`documents/` |
 | 元数据格式 | SQLite 版本 3（v1→v2 加归档/回收站列，v2→v3 给 `days` 加 `country`，旧出差日为空即英国）；每条记录有 `currency`、`ocr`、`documents[]`；语言和货币设置在 Activity 的 SharedPreferences | JSON `{version:1,receipts:[],days:{},tripCountries:{},settings:{language,currency}}`；`tripCountries` 只记出差日的国家代码，缺失即英国；记录有 `currency`、`blob`、`sha256`、`ocrText`、`status`、`confirmed` |
