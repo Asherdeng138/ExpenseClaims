@@ -3,6 +3,18 @@ const {PDFDocument}=require('pdf-lib'),ExcelJS=require('exceljs'),{zipSync,unzip
 const P=require('./parser.cjs'),I18N=require('./i18n.cjs');
 const MAX_FILE=50*1024*1024,MAX_BACKUP=250*1024*1024;
 const safeText=(v,max=500)=>String(v??'').trim().slice(0,max);
+// On Windows a reader can briefly lock the destination. Retry the same
+// atomic rename without unlinking the last good ledger or changing permissions.
+async function replaceLedger(temp,file){
+ const delays=[25,50,100,200];
+ for(let attempt=0;;attempt++){
+  try{return await fs.rename(temp,file);}
+  catch(error){
+   if(attempt>=delays.length||!['EPERM','EBUSY','EACCES'].includes(error.code))throw error;
+   await new Promise(resolve=>setTimeout(resolve,delays[attempt]));
+  }
+ }
+}
 // Yield between large chunks so the Electron event loop can service other windows.
 async function importHash(bytes) {
  const digest=crypto.createHash('sha256'),chunk=2*1024*1024;
@@ -32,7 +44,7 @@ class Store{
  get(id){const r=this.state.receipts.find(r=>r.id===id);if(!r)throw Error('发票不存在');return r;}
  attachment(r){if(!/^[a-f0-9-]{36}\.(pdf|png|jpg|jpeg|webp)$/i.test(r.blob))throw Error('附件路径无效');return path.join(this.docs,r.blob);}
  async commit(next){const temp=this.file+'.tmp';await fs.writeFile(temp,JSON.stringify(next));const handle=await fs.open(temp,'r+');try{await handle.sync();}finally{await handle.close();}
- try{await fs.copyFile(this.file,this.file+'.bak');}catch(e){if(e.code!=='ENOENT')throw e;}await fs.rename(temp,this.file);this.state=next;return this.list();}
+ try{await fs.copyFile(this.file,this.file+'.bak');}catch(e){if(e.code!=='ENOENT')throw e;}await replaceLedger(temp,this.file);this.state=next;return this.list();}
  async importFiles(paths,category){return this.importSources(paths,category);}
  async importSources(paths,category){checkCategory(category);if(!Array.isArray(paths)||!paths.length||paths.length>100)throw Error('每批可导入 1–100 个文件');
  const next=this.list(),added=[],errors=[],duplicates=[],created=[];

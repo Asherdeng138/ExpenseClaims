@@ -11,7 +11,11 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
    window.Desktop={
     list:async()=>structuredClone(state),
     read:async()=>({bytes:Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/a0AAAAASUVORK5CYII='),c=>c.charCodeAt(0)),mime:'image/png'}),
-    save:async(id,fields)=>{window.__saved.push({...fields});Object.assign(state.receipts[0],fields,{amountMinor:Math.round(Number(fields.amount)*100),status:fields.confirmed?'confirmed':'pending'});return structuredClone(state);},
+    save:async(id,fields)=>{
+     if(window.__holdSave)await new Promise((resolve,reject)=>{
+      window.__finishSave=ok=>ok?resolve():reject(Error('Test write failed'));
+     });
+     window.__saved.push({...fields});Object.assign(state.receipts[0],fields,{amountMinor:Math.round(Number(fields.amount)*100),status:fields.confirmed?'confirmed':'pending'});return structuredClone(state);},
     mark:async(from,to,type)=>{window.__marked.push({from,to,type});const day=new Date(from+'T00:00:00Z'),last=new Date(to+'T00:00:00Z');while(day<=last){const key=day.toISOString().slice(0,10);if(type)state.days[key]=type;else delete state.days[key];day.setUTCDate(day.getUTCDate()+1);}return structuredClone(state);},
     export:async q=>{window.__exports.push(q);if(window.__cancelExport)return null;if(window.__failExport)throw Error('simulated export failure');const ml=d=>d.slice(0,4)+'年'+Number(d.slice(5,7))+'月';const period=ml(q.from)+(q.from.slice(0,7)===q.to.slice(0,7)?'':'至'+(q.from.slice(0,4)===q.to.slice(0,4)?Number(q.to.slice(5,7))+'月':ml(q.to)));const base=q.category==='市内交通（地铁）'?period+'_市内交通报账':q.from+'至'+q.to+'_'+q.category+'报账';return {folder:'test-output',pdfName:base+'_发票合集.pdf',xlsxName:base+'_明细汇总.xlsx',count:q.ids.length,pages:1};},
     archiveExport:async()=>{for(const r of state.receipts)if(window.__exports.at(-1).ids.includes(r.id))r.archivedAt=Date.now();return structuredClone(state);},
@@ -35,7 +39,29 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   for(const merchant of ['Tesco','麦当劳',"Sainsbury's",'ASDA','Costco']){
    await page.locator('#editMerchant').fill('');await page.getByRole('button',{name:merchant,exact:true}).click();assert.equal(await page.locator('#editMerchant').inputValue(),merchant);
   }
-  await page.locator('#saveDraft').click();assert.equal(await page.evaluate(()=>window.__saved.at(-1).merchant),'Costco');assert.equal(await page.evaluate(()=>window.__saved.at(-1).confirmed),false);
+  // Hold the bridge reply until a second receipt has been clicked. A failed
+  // write must keep the original form, and a retry must complete before switching.
+  await page.evaluate(()=>{window.__holdSave=true;});
+  for(const ok of [false,true]){
+   await page.locator('#saveDraft').click();
+   await page.waitForFunction(()=>typeof window.__finishSave==='function');
+   await page.locator('[data-row=other-meal]').click();
+   assert.equal(await page.locator('#confirmDialog[open]').count(),0,'no discard prompt during a save');
+   assert.ok(await page.locator('[data-row=meal-test]').evaluate(row=>row.classList.contains('focus')));
+   await page.evaluate(ok=>{window.__finishSave(ok);delete window.__finishSave;},ok);
+   if(!ok){
+    await page.locator('#toast').filter({hasText:'Test write failed'}).waitFor();
+    assert.equal(await page.locator('#editMerchant').inputValue(),'Costco');
+    assert.equal(await page.locator('#editForm').evaluate(el=>el.inert),false);
+    await page.locator('[data-row=other-meal]').click();
+    await page.locator('#confirmNo').click();
+   }
+  }
+  await page.locator('[data-row=other-meal].focus').waitFor();
+  await page.evaluate(()=>{window.__holdSave=false;});
+  await page.locator('[data-row=meal-test]').click();
+  assert.equal(await page.evaluate(()=>window.__saved.length),1);
+  assert.equal(await page.evaluate(()=>window.__saved.at(-1).merchant),'Costco');assert.equal(await page.evaluate(()=>window.__saved.at(-1).confirmed),false);
   assert.equal(await page.evaluate(()=>window.__saved.at(-1).date),'2026-10-09');
   await page.locator('#editCategory').selectOption('办公用品');assert.equal(await page.locator('#mealMerchantChoices').isVisible(),false);assert.equal(await page.locator('#editorBudget .trip-budget').count(),0);
   await page.locator('#editCategory').selectOption('出差餐补');assert.equal(await page.locator('#mealMerchantChoices').isVisible(),true);

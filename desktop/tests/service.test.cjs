@@ -152,3 +152,31 @@ test('batch trash validates every item, preserves shared originals and cleans ba
   await fs.access(file);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+
+test('ledger writes recover from brief locks and preserve the previous ledger on failure',async t=>{
+ const {root,store}=await setup();
+ try{
+  await store.setSettings({language:'zh',currency:'GBP'});
+  const rename=fs.rename;
+  let attempts=0,permanent=false;
+  t.mock.method(fs,'rename',async(from,to)=>{
+   if(to===store.file){
+    attempts++;
+    if(permanent||attempts<=2)throw Object.assign(Error('simulated lock'),{code:attempts===1?'EPERM':'EBUSY'});
+   }
+   return rename(from,to);
+  });
+  const updated={language:'en',currency:'EUR'};
+  await store.setSettings(updated);
+  assert.equal(attempts,3);
+  assert.deepEqual(store.settings(),updated);
+  const committed=await fs.readFile(store.file);
+  permanent=true;
+  attempts=0;
+  await assert.rejects(store.setSettings({language:'zh',currency:'GBP'}),{code:'EBUSY'});
+  assert.equal(attempts,5);
+  assert.deepEqual(store.settings(),updated);
+  assert.deepEqual(await fs.readFile(store.file),committed);
+  assert.deepEqual((await new Store(store.root).init()).settings(),updated);
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});

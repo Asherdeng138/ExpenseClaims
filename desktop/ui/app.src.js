@@ -17,13 +17,21 @@ const statusName={pending:'未识别',review:'待核对',confirmed:'已确认',f
 let data={receipts:[],days:{}},tab='home',month=today.slice(0,7),selectedDay=today,focusId='',selected=new Set(),importCategory='';
 let filter={category:'all',status:'all',search:''},exportCategory='',exportFrom='',exportTo='',exportIds=new Set(),lastExport=null;
 let pendingImport=[],pastePending=false,importing=false,dropQueue=Promise.resolve();
+let pendingSave=null;
 let dirty=false,scanning=false,stopRequested=false,previewToken=0,previewPDF=null,previewURL='',previewPage=1,toastTimer;
 const current=()=>data.receipts.find(r=>r.id===focusId);
 function toast(message){$('#toast').textContent=message;$('#toast').classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.add('hidden'),6500);}
 function failure(e){toast(tr(String(e.message||e).replace(/^Error invoking remote method '[^']+': Error: /,'')));}
 async function ask(title,text,yes='确定'){return new Promise(resolve=>{const dialog=$('#confirmDialog');$('#confirmYes').classList.toggle('destructive',yes===t('永久删除'));$('#confirmTitle').textContent=title;$('#confirmText').textContent=text;$('#confirmYes').textContent=t(yes);$('#confirmNo').textContent=t('取消');
 const done=value=>{dialog.close();$('#confirmYes').onclick=null;$('#confirmNo').onclick=null;dialog.oncancel=null;resolve(value);};$('#confirmYes').onclick=()=>done(true);$('#confirmNo').onclick=()=>done(false);dialog.oncancel=e=>{e.preventDefault();done(false);};dialog.showModal();});}
-async function canLeave(){if(!dirty)return true;if(await ask(t('还有未保存的修改'),t('离开会放弃当前表单中的修改。原来保存的发票不会改变。'),t('放弃修改'))){dirty=false;return true;}return false;}
+async function canLeave(){
+ // A save in flight is not a request to discard the form. The submit handler
+ // reports any error, leaving the form and its unsaved changes intact.
+ if(pendingSave){
+  try{await pendingSave;}catch{return false;}
+ }
+ if(!dirty)return true;
+ if(await ask(t('还有未保存的修改'),t('离开会放弃当前表单中的修改。原来保存的发票不会改变。'),t('放弃修改'))){dirty=false;return true;}return false;}
 function applySettings(){if(D.monoIcon)$('#brandIcon').src='iclaim-mono.svg';I18N.localizeStatic(document,lang());$('#toast').classList.add('hidden');$('#settingsStatus').textContent=currencyName(settings.currency)+t(' · 离线识别');}
 let dataSnapshot='';
 function setData(value){dataSnapshot=JSON.stringify(value);const previous=JSON.stringify(settings);settings={language:value.settings?.language==='en'?'en':'zh',currency:P.normalizeCurrency(value.settings?.currency)};if(JSON.stringify(settings)!==previous||!applySettings.done){applySettings.done=true;applySettings();}data={...value,trash:value.receipts.filter(r=>r.deletedAt),receipts:value.receipts.filter(r=>!r.deletedAt)};const activeIds=new Set(data.receipts.map(r=>r.id));selected=new Set([...selected].filter(id=>activeIds.has(id)));exportIds=new Set([...exportIds].filter(id=>activeIds.has(id)));$('#pendingBadge').textContent=data.receipts.filter(r=>!r.confirmed).length;}
@@ -184,7 +192,42 @@ function renderEditor(){
  loadPreview(r).catch(e=>{if($('#preview'))$('#preview').textContent=t('无法预览：{message}',{message:e.message});});
 }
 function fields(draft){return {date:$('#editDate').value,amount:$('#editAmount').value,category:$('#editCategory').value,currency:$('#editCurrency').value,merchant:$('#editMerchant').value,location:$('#editLocation').value,note:$('#editNote').value,confirmed:!draft&&$('#editConfirmed').checked};}
-async function saveCurrent(draft,next){if(!current())return;if(!draft&&!$('#editConfirmed').checked){toast(t('请勾选核对确认；或点击“保存待核对”保留修改。'));return;}const id=focusId;const result=await D.save(id,fields(draft));setData(result);dirty=false;const saved=data.receipts.find(r=>r.id===id),on=limitsOn()&&saved?.confirmed&&P.currencyOf(saved)==='GBP',meal=saved?.confirmed&&saved.category===P.CATEGORIES[2]?budgetForDate(saved.date):null,trip=meal&&meal.currency===P.currencyOf(saved)?meal:null;const city=on&&saved.category===P.CATEGORIES[0]?cityForDate(saved.date):null;toast(t(draft?'修改已保存，仍需核对':'发票已确认保存')+(trip?t('；')+budgetReminder(trip):city?t('；')+cityReminder(city):''));if(next){const remaining=filteredRows().filter(r=>!r.confirmed&&r.id!==id);if(remaining.length)focusId=remaining[0].id;}renderList();renderEditor();}
+async function saveCurrent(draft,next){
+ if(pendingSave||!current())return;
+ if(!draft&&!$('#editConfirmed').checked){
+  toast(t('请勾选核对确认；或点击“保存待核对”保留修改。'));
+  return;
+ }
+ const form=$('#editForm'), values=fields(draft);
+ form.inert=true;
+ form.setAttribute('aria-busy','true');
+ try{
+  pendingSave=persistReceipt(focusId,values,next);
+  await pendingSave;
+ }finally{
+  pendingSave=null;
+  form.inert=false;
+  form.removeAttribute('aria-busy');
+ }
+}
+async function persistReceipt(id,values,next){
+ const result=await D.save(id,values);
+ setData(result);
+ dirty=false;
+ const saved=data.receipts.find(r=>r.id===id);
+ const on=limitsOn()&&saved?.confirmed&&P.currencyOf(saved)==='GBP';
+ const meal=saved?.confirmed&&saved.category===P.CATEGORIES[2]?budgetForDate(saved.date):null;
+ const trip=meal&&meal.currency===P.currencyOf(saved)?meal:null;
+ const city=on&&saved.category===P.CATEGORIES[0]?cityForDate(saved.date):null;
+ toast(t(values.confirmed?'发票已确认保存':'修改已保存，仍需核对')+
+  (trip?t('；')+budgetReminder(trip):city?t('；')+cityReminder(city):''));
+ if(next){
+  const remaining=filteredRows().find(r=>!r.confirmed&&r.id!==id);
+  if(remaining)focusId=remaining.id;
+ }
+ renderList();
+ renderEditor();
+}
 async function loadPDF(bytes){return pdfjs.getDocument({data:bytes,cMapUrl:new URL('../vendor/cmaps/',location.href).href,cMapPacked:true,standardFontDataUrl:new URL('../vendor/standard_fonts/',location.href).href,wasmUrl:new URL('../vendor/wasm/',location.href).href,isEvalSupported:false}).promise;}
 async function drawPDF(pdf,n,max){const page=await pdf.getPage(n),base=page.getViewport({scale:1}),scale=Math.min(max/base.width,max/base.height,3),viewport=page.getViewport({scale}),canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;return canvas;}
 async function loadPreview(r){const token=previewToken,result=await D.read(r.id);if(token!==previewToken)return;previewPage=1;if(result.mime==='application/pdf'){const doc=await loadPDF(result.bytes);if(token!==previewToken){await doc.destroy();return;}previewPDF=doc;const draw=async()=>{const page=previewPage,canvas=await drawPDF(doc,page,1400);if(token!==previewToken||page!==previewPage)return;$('#preview').replaceChildren(canvas);$('#previewLabel').textContent=page+' / '+doc.numPages;$('#previewPrev').disabled=page===1;$('#previewNext').disabled=page===doc.numPages;};$('#previewPrev').onclick=()=>{if(previewPage>1){previewPage--;draw().catch(failure);}};$('#previewNext').onclick=()=>{if(previewPage<doc.numPages){previewPage++;draw().catch(failure);}};await draw();}
@@ -274,7 +317,7 @@ $('#stopScan').onclick=()=>{stopRequested=true;$('#activityText').textContent=t(
 $('#closeMark').onclick=()=>$('#markDialog').close();$('#markForm').onsubmit=async e=>{e.preventDefault();try{setData(await D.mark($('#markFrom').value,$('#markTo').value,$('#markType').value,$('#markType').value==='business'?$('#markCountry').value:undefined));$('#markDialog').close();render();toast(t('日历状态已保存'));}catch(e){failure(e);}};
 $('#backupBtn').onclick=async()=>{try{if(dirty){toast(t('请先保存当前修改，再备份'));return;}const r=await D.backup();if(r)toast(t('已备份 {n} 张发票、原件与日历状态',{n:r.count}));}catch(e){failure(e);}};
 $('#restoreBtn').onclick=async()=>{if(scanning){toast(t('请先等待识别完成'));return;}if(!await canLeave())return;try{const r=await D.restore();if(r){setData(r.data);render();toast(t('已恢复 {n} 张新发票；重复原件已跳过',{n:r.count}));}}catch(e){failure(e);}};
-window.addEventListener('beforeunload',e=>{if(dirty||scanning){e.preventDefault();e.returnValue=t('还有未保存的修改或正在识别的发票。');}});
+window.addEventListener('beforeunload',e=>{if(pendingSave||dirty||scanning){e.preventDefault();e.returnValue=t('还有未保存的修改或正在识别的发票。');}});
 D.list().then(value=>{setData(value);render();document.body.dataset.ready='true';}).catch(failure);
 
-setInterval(async()=>{if(dirty||scanning||$('#confirmDialog').open)return;try{const value=await D.list();if(JSON.stringify(value)!==dataSnapshot){setData(value);render();}}catch(e){failure(e);}},60000);
+setInterval(async()=>{if(pendingSave||dirty||scanning||$('#confirmDialog').open)return;try{const value=await D.list();if(JSON.stringify(value)!==dataSnapshot){setData(value);render();}}catch(e){failure(e);}},60000);
