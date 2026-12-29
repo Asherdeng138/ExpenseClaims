@@ -23,7 +23,7 @@ app.whenReady().then(async()=>{
  });
  const choose=async(options)=>testing?{canceled:false,filePaths:options.properties?.includes('openDirectory')?[process.env.BAOZHANG_TEST_OUTPUT]:JSON.parse(process.env.BAOZHANG_TEST_FILES||'[]')}:dialog.showOpenDialog(win,options);
  handler('list',async()=>{try{await store.purgeExpired();}catch(e){console.error("回收站清理失败，将重试：",e.message);}return store.list();});
- handler('settings',fields=>store.setSettings(fields));
+ handler('settings',fields=>store.setSettings(fields));handler('merchants',value=>store.setMerchants(value));
  handler('archiveExport',async()=>{if(!lastExportIds.length)throw Error('请先成功导出发票');const result=await store.archive(lastExportIds);lastExportIds=[];return result;});
  handler('trash',ids=>store.trash(ids));handler('recover',ids=>store.recover(ids));handler('purgeTrash',ids=>store.purgeTrash(ids));handler('unarchive',ids=>store.unarchive(ids));
  handler('choose',async category=>{const result=await choose({title:L('选择发票，可多选'),properties:['openFile','multiSelections'],filters:[{name:L('发票图片或 PDF'),extensions:['jpg','jpeg','png','webp','pdf']}]});return result.canceled?null:store.importFiles(result.filePaths,category);});

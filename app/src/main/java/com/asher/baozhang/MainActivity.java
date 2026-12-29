@@ -133,7 +133,9 @@ public class MainActivity extends Activity {
     private String language(){return "en".equals(getPreferences(0).getString("language","zh"))?"en":"zh";}
     private String currency(){String saved=getPreferences(0).getString("currency","GBP");return ReceiptStore.CURRENCIES.contains(saved)?saved:"GBP";}
     private String text(String zh,String en){return "en".equals(language())?en:zh;}
-    private JSONObject settings() throws JSONException {return new JSONObject().put("language",language()).put("currency",currency());}
+    private JSONObject settings() throws JSONException {return new JSONObject().put("language",language()).put("currency",currency()).put("merchants",merchants());}
+    /** The user's changes to the merchant buttons by country; the page checks every entry before using it. */
+    private JSONObject merchants(){try{return new JSONObject(getPreferences(0).getString("merchants","{}"));}catch(JSONException e){return new JSONObject();}}
     private void setCaptureName(String name){captureName=name;getPreferences(0).edit().putString("captureName",name).apply();}
     private void launchCamera(){
         try{File f=docs.captureFile();setCaptureName(f.getName());Uri uri=FileProvider.getUriForFile(this,getPackageName()+".files",f);Intent i=new Intent(MediaStore.ACTION_IMAGE_CAPTURE);i.putExtra(MediaStore.EXTRA_OUTPUT,uri);i.setClipData(ClipData.newRawUri("invoice",uri));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);startActivityForResult(i,CAMERA);}catch(Exception e){if(!captureName.isEmpty())docs.remove(captureName);setCaptureName("");failure(new IOException("无法启动相机，请使用导入图片"));}
@@ -242,6 +244,8 @@ public class MainActivity extends Activity {
             // A receipt still being drafted follows the new currency; saved receipts keep their own.
             if(draft!=null&&!draft.has("id")){draft.put("currency",currency);persistDraft();}
             emit("settings",new JSONObject().put("settings",MainActivity.this.settings()).put("draft",draft==null?JSONObject.NULL:draft));});}
+        /** Separate from setSettings so that editing merchants never touches the draft's currency. */
+        @JavascriptInterface public void setMerchants(String json){submit(()->{if(json.length()>100_000)throw new IOException("商家列表无效");try{new JSONObject(json);}catch(JSONException e){throw new IOException("商家列表无效");}getPreferences(0).edit().putString("merchants",json).apply();});}
         @JavascriptInterface public boolean monoIcon(){return getApplicationInfo().icon==R.mipmap.ic_launcher_mono;}
         @JavascriptInterface public void ready(){submit(()->{try{purgeExpired();}catch(Exception e){emit("toast","回收站清理失败，稍后将重试");}data();resumeBatch();});}
         @JavascriptInterface public void capture(String category,boolean append){submit(()->{initDraft(category,append);runOnUiThread(()->launchCamera());});}

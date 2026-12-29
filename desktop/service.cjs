@@ -36,11 +36,15 @@ class Store{
  const saved=this.state.settings||{};this.state.settings={language:saved.language==='en'?'en':'zh',currency:P.normalizeCurrency(saved.currency)};for(const r of this.state.receipts)r.currency=P.currencyOf(r);
  // tripCountries maps a business day to its country code; a business day without one is a UK day.
  const countries=this.state.tripCountries&&typeof this.state.tripCountries==='object'?this.state.tripCountries:{};this.state.tripCountries=Object.fromEntries(Object.entries(countries).filter(([d,c])=>this.state.days[d]==='business'&&P.TRIP_COUNTRIES.some(x=>x.code===c)));
+ // The user's changes to the merchant buttons, by country. Older data has none.
+ this.state.merchants=P.cleanMerchants(this.state.merchants);
  try{await this.purgeExpired();}catch(e){console.error("回收站清理失败，将重试：",e.message);}return this;}
  list(){return structuredClone(this.state);}
  settings(){return {...this.state.settings};}
  // Receipts still waiting to be confirmed follow the new currency; confirmed ones keep their own.
  async setSettings(fields){const settings=checkSettings(fields),next=this.list();next.settings=settings;for(const r of next.receipts)if(!r.confirmed&&!r.deletedAt)r.currency=settings.currency==='CNY'&&P.yuanReplacement(r.date,next.days,next.tripCountries)||settings.currency;return this.commit(next);}
+ // Separate from setSettings so that editing merchants never touches a receipt's currency.
+ async setMerchants(value){if(!value||typeof value!=='object'||Array.isArray(value))throw Error('商家列表无效');const next=this.list();next.merchants=P.cleanMerchants(value);return this.commit(next);}
  get(id){const r=this.state.receipts.find(r=>r.id===id);if(!r)throw Error('发票不存在');return r;}
  attachment(r){if(!/^[a-f0-9-]{36}\.(pdf|png|jpg|jpeg|webp)$/i.test(r.blob))throw Error('附件路径无效');return path.join(this.docs,r.blob);}
  async commit(next){const temp=this.file+'.tmp';await fs.writeFile(temp,JSON.stringify(next));const handle=await fs.open(temp,'r+');try{await handle.sync();}finally{await handle.close();}

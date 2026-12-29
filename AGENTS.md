@@ -55,7 +55,7 @@ Windows PDF 识别先读前 3 页的文本层；某页有效文字不足 35 字�
 
 | 项目 | Android | Windows |
 | --- | --- | --- |
-| 当前版本 | `app/build.gradle`：0.6.0，versionCode 10 | `desktop/package.json`：0.7.0 |
+| 当前版本 | `app/build.gradle`：1.0.0，versionCode 11 | `desktop/package.json`：1.0.0 |
 | 平台基线 | 最低 API 26，编译/目标 API 36；arm64-v8a、x86_64 | Windows 10/11 x64，Electron NSIS 安装版（当前用户）与文件夹 ZIP；0.3.1 及以前为 portable EXE |
 | 持久化 | 应用私有目录中的 `receipts.db`、`documents/`、`draft.json` | `app.getPath('userData')/data/receipts.json`、`documents/` |
 | 元数据格式 | SQLite 版本 3（v1→v2 加归档/回收站列，v2→v3 给 `days` 加 `country`，旧出差日为空即英国）；每条记录有 `currency`、`ocr`、`documents[]`；语言和货币设置在 Activity 的 SharedPreferences | JSON `{version:1,receipts:[],days:{},tripCountries:{},settings:{language,currency}}`；`tripCountries` 只记出差日的国家代码，缺失即英国；记录有 `currency`、`blob`、`sha256`、`ocrText`、`status`、`confirmed` |
@@ -96,7 +96,8 @@ Windows PDF 识别先读前 3 页的文本层；某页有效文字不足 35 字�
 - 日期、金额、商家和类别由用户核对；所在地手工填写。OCR 只提供候选值，不自动确认，不覆盖已有人工填写的非空字段。
 - Windows 的 `confirmed` 与 `status` 要一致；Android 的确认校验在保存入库时执行。导出只纳入已经核对的有效票据。
 - 导出先选择一个类别，再选包含两端日期的范围和具体票据；原生侧重新检查记录存在、类别和日期。按日期升序、同日按 ID 排序，PDF 页序和 Excel 明细一致。除市内交通按所选范围的月份命名外，文件名采用界面选择的日期范围和类别：`起日至止日_费用类别报账_发票合集.pdf` / `_明细汇总.xlsx`（英文：`起日_to_止日_Travel_Subsistence_Receipts.pdf` / `_Summary.xlsx`，市内交通如 `October_2026_Local_Travel_Receipts.pdf`），不能改用勾选票据的实际最早/最晚日期。
-- 餐补编辑显示 Tesco、麦当劳（英文界面为 McDonald's）、Sainsbury's、ASDA、Costco 快捷商家按钮，同时保留其他商家自由输入。快捷按钮只修改当前表单商家；保存时沿用原有确认与持久化流程。
+- 餐补编辑按国家显示快捷商家按钮（用户已审批，`parser.js` 的 `COUNTRY_MERCHANTS`，每国最多 5 个；英国固定为 Tesco、麦当劳、Sainsbury's、ASDA、Costco；冰岛和俄罗斯没有麦当劳），同时保留其他商家自由输入。国家取发票日期所在的出差国家；不在出差日时英镑为英国、人民币为中国，欧元由用户选并在本机记住。编辑页可手动换国家，只换按钮，不改货币、日历和核对状态。快捷按钮只修改当前表单商家；保存时沿用原有确认与持久化流程。
+- 设置里可按国家添加、删除商家按钮（自带的也能删，可恢复）。只保存与自带清单的差异 `{国家:{add,hide}}`，更新自带清单不会覆盖用户的改动：Android 在 SharedPreferences 的 `merchants`，Windows 在 `receipts.json` 顶层的 `merchants`。保存走独立的 `setMerchants`，不能并入 `setSettings`（后者会改草稿或未确认发票的货币）。两台设备不同步，恢复备份也不改动本机清单。自己添加的商家只是按钮，不参与识别。
 - Excel 不得导出所在地/地址列；本机原有所在地字段仍保留。删除列时同步调整金额、页码、筛选范围和列宽。Excel 至少包含发票明细与分类汇总，金额为数字；商家、备注等内容为文本，不能解释为公式。两端明细列不同，不能未经需求依据强制统一。
 - 原件保持完整；删除、放弃草稿、失败回滚只清理相应文件。Android 清理附件要检查其他记录是否引用，避免误删仍被使用的原件。
 - 日历 `business/office/holiday` 与票据类别相互独立；空类型用于清除标记。修改日期范围逻辑时保留跨月、跨年和闰日正确性。
@@ -132,6 +133,7 @@ Windows PDF 识别先读前 3 页的文本层；某页有效文字不足 35 字�
 | --- | --- | --- |
 | 解析/筛选/金额 | `node --test tests/parser.test.cjs tests/parser-sync.test.cjs` | 规则提取、日期/金额校验、币种规则、各国出差额度和筛选；当前测试直接加载 Android 解析器 |
 | 人民币 / 中文日期 | `node --test tests/cny.test.cjs`；Android `node tests/settings.test.cjs`；Windows `npm run test:settings`（真实 OCR 与电子发票 PDF） | 金额、日期、商家规则、出差与额度、候选提示；测试票据均为合成，不代表真实票据的准确率 |
+| 各国商家按钮 | `node --test tests/merchants.test.cjs`；Android `node tests/merchants-ui.test.cjs`；Windows `node tests/merchants-ui.test.cjs`（桌面目录，先 `npm run build`） | 各国清单、增删和恢复、国家切换、重启保留；均为浏览器模拟，Windows 的真实存储由 `npm test` 和 `npm run test:settings` 覆盖 |
 | 出差国家 | Android `node tests/trips.test.cjs`；Windows `node tests/trips-ui.test.cjs`（桌面目录，先 `npm run build`） | 选国家/天数、欧元额度、货币跟随出差日、分段与英文显示；均为浏览器模拟，不含原生存储 |
 | 多页 PDF 拆分 | Android `node tests/pdf-split.test.cjs`（模拟桥接）与 `PdfSplitTest`；Windows `npm test`、`npm run build` 后 `npm run test:split` | 拆分、合并相邻页、整份、跳过、重启续接；Windows 为真实 Electron 与 OCR，Android 的 ML Kit 和文件选择器仍需设备验证 |
 | 语言/文案 | `node --test tests/i18n.test.cjs`；Android 另跑 `node tests/settings.test.cjs`；Windows 另跑 `npm run test:settings` | 中文文案都有英文、占位符一致、没有美式拼写；不能代替人工审阅英文是否自然 |

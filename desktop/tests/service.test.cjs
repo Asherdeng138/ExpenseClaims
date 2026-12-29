@@ -237,3 +237,15 @@ test('an invalid split or a failed save leaves the combined PDF untouched',async
   await store.save(id,{category:P.CATEGORIES[2],date:'2026-10-10',amount:'5.00',merchant:'Tesco',confirmed:true});await assert.rejects(()=>store.splitPdf(id,[1,1,1]),/尚未确认/);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+test('merchant lists survive a restart and an update, and never touch receipts or settings',async()=>{
+ const {root,store,file}=await setup();try{
+  const {added:[id]}=await store.importFiles([file],P.CATEGORIES[2]);await store.save(id,{category:P.CATEGORIES[2],date:'2026-10-09',amount:'12.80',merchant:'dm',currency:'EUR',confirmed:false});
+  const before=store.list();assert.deepEqual(before.merchants,{},'Older data starts with the built-in lists');
+  await store.setMerchants(P.removeMerchant(P.addMerchant({},'DE','dm'),'GB','Costco'));
+  const {merchants,...rest}=store.list(),{merchants:_,...old}=before;assert.deepEqual(rest,old);assert.deepEqual(merchants,{DE:{add:['dm'],hide:[]},GB:{add:[],hide:['Costco']}});
+  await store.setSettings({language:'en',currency:'EUR'});const again=await new Store(store.root).init();
+  assert.deepEqual(again.list().merchants,merchants);assert.deepEqual(P.merchantsFor(again.list().merchants,'DE').at(-1),'dm');assert.equal(again.list().version,1);
+  for(const bad of [null,'x',[]])await assert.rejects(()=>again.setMerchants(bad));assert.deepEqual(again.list().merchants,merchants);
+  await again.setMerchants({XX:{add:['a']},FR:{add:[1,'Franprix'],hide:['nobody']}});assert.deepEqual(again.list().merchants,{FR:{add:['Franprix'],hide:[]}});
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});

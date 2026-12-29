@@ -8,7 +8,7 @@ const CJK=/[\u4e00-\u9fff]/;
 // Fragments joined at runtime are listed as well; their full sentences are in the table or PATTERNS.
 const ALLOWED=new Set([...P.CATEGORIES,...P.TRIP_COUNTRIES.map(c=>c.zh),'麦当劳','报账文件','_发票合集.pdf','_明细汇总.xlsx','报账备份_','_市内交通报账','年','月','至','报账','_','中文','品牌','网址','公司名','抬头',' 是加密 PDF',' 识别成数字，已给出修正候选，请核对原件','总额前疑似把 ','两种识别结果的','不一致，已留空，请点击候选或对照原件填写','票据上的金额标着','票据上的金额标着 ','，但这张发票按',
  // Chinese numerals, shop names and internal notes on where a shop name came from.
- ...'〇零○一二三四五六七八九十万','零壹贰叁肆伍陆柒捌玖','销','购','商户名称','销售方','名称','店名','星巴克','肯德基','必胜客','汉堡王','瑞幸咖啡','瑞幸','海底捞','罗森','盒马','永辉超市','华润万家','沃尔玛','滴滴出行','滴滴快车','滴滴打车','高德打车','中国铁路','铁路电子客票','中国石化','中国石油']);
+ ...'〇零○一二三四五六七八九十万','零壹贰叁肆伍陆柒捌玖','销','购','商户名称','销售方','名称','店名','星巴克','肯德基','必胜客','汉堡王','瑞幸咖啡','瑞幸','海底捞','罗森','全家','盒马','永辉超市','华润万家','沃尔玛','滴滴出行','滴滴快车','滴滴打车','高德打车','中国铁路','铁路电子客票','中国石化','中国石油']);
 const known=s=>ALLOWED.has(s)||Object.prototype.hasOwnProperty.call(I.EN,s)||I.translate('en',s)!==s;
 function missingIn(rel,{quote="'",skipLine=()=>false,residual=true}={}){
  const literal=quote==="'"?/'((?:[^'\\\n]|\\.)*)'/g:/"((?:[^"\\\n]|\\.)*)"/g,missing=[];

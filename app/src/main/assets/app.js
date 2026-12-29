@@ -2,7 +2,9 @@
 const P=ReceiptParser,$=id=>document.getElementById(id),C=P.CATEGORIES;
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 function readSettings(){let v={};try{v=JSON.parse(typeof Native!=='undefined'?Native.settings():localStorage.getItem('baozhang-settings')||'{}')||{};}catch(_){}return {language:v.language==='en'?'en':'zh',currency:P.normalizeCurrency(v.currency)};}
-const S={tab:'home',settings:readSettings(),receipts:[],days:{},draft:null,month:today().slice(0,7),selectedDay:today(),listCategory:'all',search:'',exportCategory:null,from:'',to:'',selected:new Set(),warnings:[],parsed:null,busy:false,modal:null,demo:typeof Native==='undefined'};
+// The user's changes to the merchant buttons, by country. Kept with the app settings, so updates leave them alone.
+function readMerchants(){try{return P.cleanMerchants(JSON.parse(typeof Native!=='undefined'?JSON.stringify(JSON.parse(Native.settings()).merchants||{}):localStorage.getItem('baozhang-merchants')||'{}'));}catch(_){return {};}}
+const S={tab:'home',settings:readSettings(),merchants:readMerchants(),receipts:[],days:{},draft:null,month:today().slice(0,7),selectedDay:today(),listCategory:'all',search:'',exportCategory:null,from:'',to:'',selected:new Set(),warnings:[],parsed:null,busy:false,modal:null,demo:typeof Native==='undefined'};
 const lang=()=>S.settings.language,t=(zh,params)=>I18N.t(lang(),zh,params),tr=message=>I18N.translate(lang(),message),catName=c=>P.categoryLabel(c,lang()),gbp=n=>P.formatMoney(n,'GBP');
 // Allowance reminders exist in pounds only (user-confirmed); choosing euros or renminbi hides them.
 const limitsOn=()=>S.settings.currency==='GBP',draftCurrency=r=>P.normalizeCurrency(r&&r.currency||S.settings.currency);
@@ -112,7 +114,7 @@ function startCapture(kind,append){const cat=append?S.draft.category:S.newCatego
 function fieldData(){return {date:$('editDate').value,amount:$('editAmount').value,merchant:$('editMerchant').value.trim(),location:$('editLocation').value.trim(),category:$('editCategory').value,currency:$('editCurrency').value,note:$('editNote').value,confirmed:$('editConfirmed').checked};}
 // Changing a receipt's currency re-reads its OCR text under that currency's rules; a typed amount is kept.
 function reparseCurrency(){if(!S.draft.ocr)return;const p=P.parse(S.draft.ocr,{currency:draftCurrency(S.draft)});S.parsed=p;S.warnings=[...new Set([...p.warnings,...(S.extraWarnings||[])])].filter(w=>w!==P.YUAN_TRIP_NOTICE||p.currency!=='CNY');if(!S.draft.amount&&p.amount)S.draft.amount=p.amount;if(!S.draft.merchant&&p.merchant)S.draft.merchant=P.merchantLabel(p.merchant,lang());}
-function persistFields(){if(S.modal!=='editor')return;const f=fieldData();Object.assign(S.draft,f);call('updateDraft',JSON.stringify(f));updateEditorHints();}
+function persistFields(){if(S.modal!=='editor')return;const f=fieldData();Object.assign(S.draft,f);call('updateDraft',JSON.stringify(f));syncMealMerchants();updateEditorHints();}
 function attachments(r,editable){return `<div class="attachments">${r.documents.map((d,i)=>`<div class="attachment"><button class="attachment-preview" data-open="${i}" data-owner="${editable?'draft':esc(r.id)}" aria-label="${t('在软件内查看发票附件{n}',{n:i+1})}"><img src="${S.demo?demoPreview(d):isSplitPage(d)?esc(previewUrl(d,0,1800)):'/preview/'+encodeURIComponent(d.name)+(d.crop?'?v='+encodeURIComponent(JSON.stringify(d.crop.quad).length+'-'+(d.crop.rotate||0)+'-'+d.crop.quad.flat().join('').slice(0,24)):'')}" alt="${t('发票附件{n}预览',{n:i+1})}" loading="lazy"></button>${editable?`<button class="remove" data-remove="${i}" aria-label="${t('移除此附件')}">${t('移除')}</button>`:''}${editable&&!S.demo&&String(d.mime||'').startsWith('image/')?`<button class="crop-button" data-crop="${i}">${t(d.crop?'调整裁剪':'裁剪 / 矫正')}</button>`:''}<button data-open="${i}" data-owner="${editable?'draft':esc(r.id)}">${d.mime==='application/pdf'?pdfLabel(d):t('发票图片')}${t(' · 查看原件')}</button></div>`).join('')}</div>`;}
 let viewerToken=0;
 function closePreview(){viewerToken++;S.viewer=null;$('receiptViewer')?.remove();}
@@ -147,7 +149,47 @@ function amountHint(kind){
   if(kind==='payment')return t('付款栏');
   return t('其他金额');
 }
-function mealMerchantChoices(category){return `<div id="mealMerchantChoices" class="meal-merchants ${category===C[2]?'':'hidden'}" role="group" aria-label="${t('餐补常用商家')}"><p>${t('餐补常用商家 · 点击填写，也可直接输入其他商家')}</p><div>${P.MEAL_MERCHANTS.map(m=>P.merchantLabel(m,lang())).map(m=>`<button type="button" data-mealmerchant="${esc(m)}">${esc(m)}</button>`).join('')}</div></div>`;}
+// Subsistence merchant buttons follow the trip country of the receipt; the list can be switched by hand
+// for this receipt. That only changes the buttons, never the currency or the calendar.
+function euroCountry(code){try{if(code)localStorage.setItem('bz-euro-country',code);const saved=localStorage.getItem('bz-euro-country');return P.TRIP_COUNTRIES.some(c=>c.code===saved)?saved:'';}catch(_){return code||'';}}
+// Split receipts share an attachment name. Each new draft has its own pendingId.
+function mealReceiptKey(){
+  const d=S.draft,doc=d?.documents?.[0];
+  return d?.id||d?.pendingId||JSON.stringify([doc?.name,doc?.firstPage,d?.batchIndex]);
+}
+function mealCountry(date,currency){
+  const auto=P.merchantCountry(date,currency,S.days,S.countries),key=mealReceiptKey(),pick=S.mealPick;
+  return pick&&pick.key===key&&pick.auto===auto?pick.code:auto||euroCountry();
+}
+function pickMealCountry(code){
+  const f=fieldData(),auto=P.merchantCountry(f.date,f.currency,S.days,S.countries);
+  S.mealPick={key:mealReceiptKey(),auto,code};if(!auto)euroCountry(code);refreshMealMerchants();
+}
+const merchantCountryOptions=selected=>(selected?'':'<option value="">'+t('请选择国家')+'</option>')+P.TRIP_COUNTRIES.map(c=>'<option value="'+c.code+'"'+(c.code===selected?' selected':'')+'>'+esc(countryName(c.code))+'</option>').join('');
+function mealMerchantChoices(category,date,currency){
+  const code=mealCountry(date,currency),names=code?P.merchantsFor(S.merchants,code).map(m=>esc(P.merchantLabel(m,lang()))):[];
+  return '<div id="mealMerchantChoices" data-country="'+code+'" class="meal-merchants '+(category===C[2]?'':'hidden')+'" role="group" aria-label="'+t('餐补常用商家')+'"><p>'+t('餐补常用商家 · 点击填写，也可直接输入其他商家')+'</p>'+
+    '<select id="mealCountry" aria-label="'+t('商家所在国家')+'">'+merchantCountryOptions(code)+'</select>'+
+    (names.length?'<div>'+names.map(m=>'<button type="button" data-mealmerchant="'+m+'">'+m+'</button>').join('')+'</div>':'<p class="merchant-none">'+t(code?'这个国家没有常用商家，可在设置里添加':'选择国家后显示当地常用商家')+'</p>')+'</div>';
+}
+function refreshMealMerchants(){const f=fieldData();$('mealMerchantChoices').outerHTML=mealMerchantChoices(f.category,f.date,f.currency);}
+// Leave the buttons alone while typing; rebuild them only when the country really changes.
+function syncMealMerchants(){const f=fieldData();if($('mealMerchantChoices').dataset.country!==mealCountry(f.date,f.currency))refreshMealMerchants();}
+// Settings: the same list, with a way to add and remove merchants for any country.
+function merchantSettings(){
+  const code=S.merchantCountry||(S.merchantCountry=mealCountryDefault());
+  return '<div id="merchantSettings" class="merchant-settings"><strong>'+t('餐补常用商家')+'</strong><p>'+t('选择国家，添加或删除出差餐补里的商家按钮。只保存在本机，更新应用后仍保留。')+'</p>'+
+    '<label class="field"><span>'+t('商家所在国家')+'</span><select id="merchantCountry">'+merchantCountryOptions(code)+'</select></label>'+
+    '<div class="merchant-list">'+P.merchantsFor(S.merchants,code).map(m=>{const name=esc(P.merchantLabel(m,lang()));return '<span>'+name+'<button type="button" data-removemerchant="'+esc(m)+'" aria-label="'+esc(t('删除商家 {name}',{name:P.merchantLabel(m,lang())}))+'">×</button></span>';}).join('')+'</div>'+
+    '<div class="merchant-add"><input id="merchantName" maxlength="'+P.MERCHANT_NAME_MAX+'" aria-label="'+t('添加商家')+'" placeholder="'+t('例如 dm、当地餐厅')+'"><button type="button" class="secondary" id="addMerchant">'+t('添加')+'</button></div>'+
+    (P.hasHiddenMerchants(S.merchants,code)?'<button type="button" class="subtle-link" id="restoreMerchants">'+t('恢复自带商家')+'</button>':'')+'</div>';
+}
+const mealCountryDefault=()=>P.merchantCountry(today(),S.settings.currency,S.days,S.countries)||euroCountry()||'GB';
+function changeMerchants(change){
+  let next;try{next=change(S.merchants,S.merchantCountry);}catch(e){toast(tr(e.message));return false;}
+  S.merchants=next;call('setMerchants',JSON.stringify(next));$('merchantSettings').outerHTML=merchantSettings();return true;
+}
+function addMerchant(){if(changeMerchants((saved,code)=>P.addMerchant(saved,code,$('merchantName').value)))$('merchantName').focus();}
 function dateChoices(parsed){const candidates=parsed.dateCandidates.filter(c=>c.eligible).slice(0,8);return candidates.length?`<div class="date-candidates" role="group" aria-label="${t('候选费用日期')}"><p>${t('识别到的日期 · 点击填写，仍需核对')}</p><div>${candidates.map(c=>`<button type="button" data-datecandidate="${c.date}" title="${esc(c.source)}"><span>${esc(I18N.fmtDate(lang(),c.date))}</span><small>${esc(t(c.kind))}${c.corrected?t(' · 已修正'):''}</small></button>`).join('')}</div></div>`:'';}
 function scanWarnings(){return S.warnings.length?`<div class="warning"><ul>${S.warnings.map(w=>`<li>${esc(tr(w))}</li>`).join('')}</ul></div>`:`<div class="notice">${t('请核对费用发生日期、实付总额和商家信息。')}</div>`;}
 function scanAmounts(currency){return `<div class="candidates">${(S.parsed?.amounts||[]).map(a=>`<button data-amountcandidate="${a}">${P.CURRENCY_SYMBOLS[currency]}${a}<small>${amountHint(S.parsed.amountKinds?.[a])}</small></button>`).join('')}</div>`;}
@@ -170,10 +212,29 @@ function refreshScanFields(edited) {
   $('editMerchant').insertAdjacentHTML('afterend',scanMerchants());
   $('modalBody').querySelector('.raw').textContent = draft.ocr || t('未识别出文字，可手动填写');
   $('modalBody').classList.add('filled');
+  syncMealMerchants();
   updateEditorHints();
 }
 // ---------- multi-page PDF: every page can be a different receipt ----------
-let splitJoins={name:'',pages:new Set()};
+// Only one Android draft can be waiting for a split at a time.
+const splitStorage='bz-split-joins';
+let splitJoins={key:'',pages:new Set()};
+function loadSplitJoins(draft){
+  const doc=draft?.needsSplit&&draft.batchPending[0];
+  const key=doc?JSON.stringify([draft.pendingId,doc.name,doc.pages]):'';
+  if(key&&splitJoins.key===key)return;
+  splitJoins={key,pages:new Set()};
+  try{
+    if(!key){localStorage.removeItem(splitStorage);return;}
+    const saved=JSON.parse(localStorage.getItem(splitStorage));
+    if(saved?.key===key&&Array.isArray(saved.pages))splitJoins.pages=new Set(saved.pages.filter(n=>Number.isInteger(n)&&n>=2&&n<=doc.pages));
+  }catch(_){ /* Keep the current selection in memory when storage is unavailable. */ }
+}
+function toggleSplitJoin(n,checked){
+  if(checked)splitJoins.pages.add(n);else splitJoins.pages.delete(n);
+  try{localStorage.setItem(splitStorage,JSON.stringify({key:splitJoins.key,pages:[...splitJoins.pages]}));}catch(_){}
+  updateSplit();
+}
 function splitSizes(){
   const count=S.draft.batchPending[0].pages,sizes=[1];
   for(let n=2;n<=count;n++)if(splitJoins.pages.has(n))sizes[sizes.length-1]++;else sizes.push(1);
@@ -186,7 +247,7 @@ function updateSplit(){
 }
 function showSplit(){
   const doc=S.draft.batchPending[0];
-  if(splitJoins.name!==doc.name)splitJoins={name:doc.name,pages:new Set()};
+  loadSplitJoins(S.draft);
   const pages=Array.from({length:doc.pages},(_,i)=>i+1).map(n=>
     '<div class="split-page"><button type="button" class="split-thumb" data-splitview="'+n+'" aria-label="'+t('放大第 {n} 页',{n})+'"><img alt="" loading="lazy" src="'+esc(previewUrl(doc,n-1,480))+'"></button><strong>'+t('第 {n} 页',{n})+'</strong>'+
     (n>1?'<label><input type="checkbox" class="check" data-join="'+n+'" '+(splitJoins.pages.has(n)?'checked':'')+'>'+t('接上一页')+'</label>':'')+'</div>').join('');
@@ -196,7 +257,7 @@ function showSplit(){
 function showEditor(){
  if(S.draft?.needsSplit){showSplit();return;}
  if(!S.draft)return;const r=S.draft,currency=draftCurrency(r),parsed=S.parsed||P.parse(r.ocr||'',{currency});
- modal(r.id?t('修改发票'):r.batchTotal?t('逐张核对 · {i} / {n}',{i:r.batchIndex,n:r.batchTotal}):t('核对这张发票'),`${r.batchTotal?'<div class="batch-progress"><strong>'+t('第 {i} / {n} 张',{i:r.batchIndex,n:r.batchTotal})+'</strong><span>'+t('还有 {n} 张待核对',{n:r.batchPending?.length||0})+'</span><p>'+t('保存当前票据后自动进入下一张。关闭后可继续本批核对。')+'</p></div>':''}${r.documents.length?attachments(r,true):empty(t('请先拍照或导入发票附件'))}<div class="button-row"><button class="secondary" id="appendCamera">${icon('camera')}${t('追加拍照')}</button><button class="secondary" id="appendFile">${icon('plus')}${t('追加附件')}</button></div><div id="smartScanStatus" class="notice scan-status ${S.smartScanning?'':'hidden'}">${S.smartScanning?t('正在自动裁剪并精细识别（约 10–30 秒），可以先核对其他内容…'):''}</div><div id="scanNotes">${scanWarnings()}</div><label class="field"><span>${t('费用来源')}</span><select id="editCategory">${C.map(c=>`<option value="${esc(c)}" ${r.category===c?'selected':''}>${esc(catName(c))}</option>`).join('')}</select></label><label class="field"><span>${t('货币')}</span><select id="editCurrency">${P.CURRENCIES.map(c=>`<option value="${c}" ${currency===c?'selected':''}>${t(P.CURRENCY_OPTIONS[c])}</option>`).join('')}</select></label><div class="fields-row"><label class="field"><span>${t('费用发生日期 *')}</span><input type="date" id="editDate" value="${esc(r.date)}" required>${dateChoices(parsed)}</label><label class="field"><span>${t('实付金额（{symbol}） *',{symbol:P.CURRENCY_SYMBOLS[currency]})}</span><input id="editAmount" type="text" inputmode="decimal" placeholder="0.00" value="${esc(r.amount)}" required>${scanAmounts(currency)}</label></div><label class="field"><span>${t('商家 / 交通运营方 *')}</span><input id="editMerchant" maxlength="200" value="${esc(r.merchant)}" placeholder="${esc(t('例如 TfL、Tesco、餐厅名称'))}">${scanMerchants()}</label>${mealMerchantChoices(r.category)}${transportChoices(r.category)}<label class="field"><span>${t('所在地（选填）')}</span><input id="editLocation" maxlength="200" value="${esc(r.location)}" placeholder="${esc(t('例如 London / B&Q 门店'))}"></label><label class="field"><span>${t('备注（选填）')}</span><textarea id="editNote" maxlength="2000" placeholder="${esc(t('例如出差地点、客户名称、出行路线'))}">${esc(r.note)}</textarea></label><div id="editorBudget"></div><div id="duplicateHint"></div><details><summary>${t('查看识别出的原始文字')}</summary><div class="raw">${esc(r.ocr||t('未识别出文字，可手动填写'))}</div></details><label class="confirm-label"><input type="checkbox" class="check" id="editConfirmed">${t('我已核对日期、实付金额、商家和费用分类。')}</label><button class="primary" id="saveReceipt">${icon('check')}${t(r.batchPending?.length?'保存并核对下一张':'确认并保存')}</button><button class="subtle-link" style="width:100%;margin-top:12px;color:#a34e4e" id="discardDraft">${t('放弃这张草稿')}</button>`,'editor');
+ modal(r.id?t('修改发票'):r.batchTotal?t('逐张核对 · {i} / {n}',{i:r.batchIndex,n:r.batchTotal}):t('核对这张发票'),`${r.batchTotal?'<div class="batch-progress"><strong>'+t('第 {i} / {n} 张',{i:r.batchIndex,n:r.batchTotal})+'</strong><span>'+t('还有 {n} 张待核对',{n:r.batchPending?.length||0})+'</span><p>'+t('保存当前票据后自动进入下一张。关闭后可继续本批核对。')+'</p></div>':''}${r.documents.length?attachments(r,true):empty(t('请先拍照或导入发票附件'))}<div class="button-row"><button class="secondary" id="appendCamera">${icon('camera')}${t('追加拍照')}</button><button class="secondary" id="appendFile">${icon('plus')}${t('追加附件')}</button></div><div id="smartScanStatus" class="notice scan-status ${S.smartScanning?'':'hidden'}">${S.smartScanning?t('正在自动裁剪并精细识别（约 10–30 秒），可以先核对其他内容…'):''}</div><div id="scanNotes">${scanWarnings()}</div><label class="field"><span>${t('费用来源')}</span><select id="editCategory">${C.map(c=>`<option value="${esc(c)}" ${r.category===c?'selected':''}>${esc(catName(c))}</option>`).join('')}</select></label><label class="field"><span>${t('货币')}</span><select id="editCurrency">${P.CURRENCIES.map(c=>`<option value="${c}" ${currency===c?'selected':''}>${t(P.CURRENCY_OPTIONS[c])}</option>`).join('')}</select></label><div class="fields-row"><label class="field"><span>${t('费用发生日期 *')}</span><input type="date" id="editDate" value="${esc(r.date)}" required>${dateChoices(parsed)}</label><label class="field"><span>${t('实付金额（{symbol}） *',{symbol:P.CURRENCY_SYMBOLS[currency]})}</span><input id="editAmount" type="text" inputmode="decimal" placeholder="0.00" value="${esc(r.amount)}" required>${scanAmounts(currency)}</label></div><label class="field"><span>${t('商家 / 交通运营方 *')}</span><input id="editMerchant" maxlength="200" value="${esc(r.merchant)}" placeholder="${esc(t('例如 TfL、Tesco、餐厅名称'))}">${scanMerchants()}</label>${mealMerchantChoices(r.category,r.date,currency)}${transportChoices(r.category)}<label class="field"><span>${t('所在地（选填）')}</span><input id="editLocation" maxlength="200" value="${esc(r.location)}" placeholder="${esc(t('例如 London / B&Q 门店'))}"></label><label class="field"><span>${t('备注（选填）')}</span><textarea id="editNote" maxlength="2000" placeholder="${esc(t('例如出差地点、客户名称、出行路线'))}">${esc(r.note)}</textarea></label><div id="editorBudget"></div><div id="duplicateHint"></div><details><summary>${t('查看识别出的原始文字')}</summary><div class="raw">${esc(r.ocr||t('未识别出文字，可手动填写'))}</div></details><label class="confirm-label"><input type="checkbox" class="check" id="editConfirmed">${t('我已核对日期、实付金额、商家和费用分类。')}</label><button class="primary" id="saveReceipt">${icon('check')}${t(r.batchPending?.length?'保存并核对下一张':'确认并保存')}</button><button class="subtle-link" style="width:100%;margin-top:12px;color:#a34e4e" id="discardDraft">${t('放弃这张草稿')}</button>`,'editor');
  const body=$('modalBody');body.classList.remove('filled');
  const anchor=$('smartScanStatus');
  anchor.after($('editMerchant').closest('label'),$('editDate').closest('.fields-row'));
@@ -234,18 +295,18 @@ function renderArchive() {
   });
 }
 
-function showSettings(){const s=S.settings;modal(t('设置与说明'),`<div class="settings-list"><label class="field"><span>${t('语言 / Language')}</span><select id="settingLanguage"><option value="zh" ${s.language==='zh'?'selected':''}>中文</option><option value="en" ${s.language==='en'?'selected':''}>English</option></select></label><label class="field"><span>${t('货币')}</span><select id="settingCurrency">${P.CURRENCIES.map(c=>`<option value="${c}" ${s.currency===c?'selected':''}>${t(P.CURRENCY_OPTIONS[c])}</option>`).join('')}</select></label><p>${t('新发票和识别结果按这里的货币处理；落在出差日的发票按出差国家的货币处理。已保存的发票保留自己的货币，不做汇率换算。选择欧元或人民币时不显示市内交通的月度额度；餐补额度按出差国家计算。汇率功能还未上线，人民币目前只能用于中国出差。')}</p><p><strong>${t('iClaim · 0.6.0')}</strong>${S.demo?t(' · 界面演示'):''}</p><p><strong>${t('拍照与识别')}</strong><br>${t('先选费用来源，再拍照或导入文件。建议平放发票，保证文字清楚。可批量导入多个文件并逐张核对；多页 PDF 可按页拆成多张发票，同一张发票的多页可追加。原件在软件内查看，可翻页、缩放和旋转。PDF 识别前 3 页，导出保留所有页的可视内容。')}</p><p><strong>${t('你的日历')}</strong><br>${t('绿色出差、红色办公、蓝色休假。点击日期看当天发票，点击“标记日期”可设置一段时间。')}</p><p><strong>${t('按来源导出')}</strong><br>${t('先选五类费用之一，再选日期和具体发票。输出 PDF 合集、Excel 明细和分类合计，不同货币分别合计。')}</p><p><strong>${t('原件保存在本机')}</strong><br>${t('卸载或清除应用数据会删除发票。建议定期导出原件备份。备份 ZIP 包含原始文件、明细和日历状态，当前版本暂未提供一键恢复。')}</p><button class="primary" id="backupButton">${icon('folder')}${t('导出全部原件备份（ZIP）')}</button><p>${t('不需要注册账号。识别在手机上进行。识别结果为候选值，保存前请人工核对。')}</p></div>`,'settings');}
+function showSettings(){const s=S.settings;modal(t('设置与说明'),`<div class="settings-list"><label class="field"><span>${t('语言 / Language')}</span><select id="settingLanguage"><option value="zh" ${s.language==='zh'?'selected':''}>中文</option><option value="en" ${s.language==='en'?'selected':''}>English</option></select></label><label class="field"><span>${t('货币')}</span><select id="settingCurrency">${P.CURRENCIES.map(c=>`<option value="${c}" ${s.currency===c?'selected':''}>${t(P.CURRENCY_OPTIONS[c])}</option>`).join('')}</select></label><p>${t('新发票和识别结果按这里的货币处理；落在出差日的发票按出差国家的货币处理。已保存的发票保留自己的货币，不做汇率换算。选择欧元或人民币时不显示市内交通的月度额度；餐补额度按出差国家计算。汇率功能还未上线，人民币目前只能用于中国出差。')}</p>${merchantSettings()}<p><strong>${t('iClaim · 1.0.0')}</strong>${S.demo?t(' · 界面演示'):''}</p><p><strong>${t('拍照与识别')}</strong><br>${t('先选费用来源，再拍照或导入文件。建议平放发票，保证文字清楚。可批量导入多个文件并逐张核对；多页 PDF 可按页拆成多张发票，同一张发票的多页可追加。原件在软件内查看，可翻页、缩放和旋转。PDF 识别前 3 页，导出保留所有页的可视内容。')}</p><p><strong>${t('你的日历')}</strong><br>${t('绿色出差、红色办公、蓝色休假。点击日期看当天发票，点击“标记日期”可设置一段时间。')}</p><p><strong>${t('按来源导出')}</strong><br>${t('先选五类费用之一，再选日期和具体发票。输出 PDF 合集、Excel 明细和分类合计，不同货币分别合计。')}</p><p><strong>${t('原件保存在本机')}</strong><br>${t('卸载或清除应用数据会删除发票。建议定期导出原件备份。备份 ZIP 包含原始文件、明细和日历状态，当前版本暂未提供一键恢复。')}</p><button class="primary" id="backupButton">${icon('folder')}${t('导出全部原件备份（ZIP）')}</button><p>${t('不需要注册账号。识别在手机上进行。识别结果为候选值，保存前请人工核对。')}</p></div>`,'settings');}
 function applySettings(){I18N.localizeStatic(document,lang());$('toast').classList.add('hidden');if(S.demo)document.querySelector('.brand small').textContent=t('界面预览 · 使用模拟数据');}
 window.onNative=function(event){
  if(event.type==='maintenance'){S.trash=event.data.receipts.filter(r=>r.deletedAt);S.receipts=event.data.receipts.filter(r=>!r.deletedAt);S.selected=new Set([...S.selected].filter(id=>S.receipts.some(r=>r.id===id)));if(!S.modal&&!S.busy)render();return;}
- if(event.type==='busy'){busy(event.data);return;}idle();
+ if(event.type==='busy'){busy(tr(event.data));return;}idle();
  switch(event.type){
  case 'preview':showPreview(event.data);break;
  case 'settings':{const v=event.data.settings;S.settings={language:v.language==='en'?'en':'zh',currency:P.normalizeCurrency(v.currency)};S.draft=event.data.draft;applySettings();render();if(S.modal==='settings')showSettings();break;}
- case 'data':S.trash=event.data.receipts.filter(r=>r.deletedAt);S.receipts=event.data.receipts.filter(r=>!r.deletedAt);S.days=event.data.days;S.countries=event.data.countries||S.countries||{};S.selected=new Set([...S.selected].filter(id=>S.receipts.some(r=>r.id===id)));S.draft=event.data.draft;if(S.preserveExport){S.preserveExport=false;if($('archivePrompt'))$('archivePrompt').innerHTML=t('本次导出的发票已归档，仍可保存或分享下面的文件。')+'<button class="secondary" id="viewArchive">'+t('查看归档')+'</button>';}else hideModal();render();if(S.draft?.batchTotal&&!S.draft.needsScan&&S.tab!=='archive'&&S.tab!=='manage'&&!$('archivePrompt')){S.warnings=S.draft.scanMessage?[S.draft.scanMessage]:[];S.parsed=null;showEditor();}break;
+ case 'data':loadSplitJoins(event.data.draft);S.trash=event.data.receipts.filter(r=>r.deletedAt);S.receipts=event.data.receipts.filter(r=>!r.deletedAt);S.days=event.data.days;S.countries=event.data.countries||S.countries||{};S.selected=new Set([...S.selected].filter(id=>S.receipts.some(r=>r.id===id)));S.draft=event.data.draft;if(S.preserveExport){S.preserveExport=false;if($('archivePrompt'))$('archivePrompt').innerHTML=t('本次导出的发票已归档，仍可保存或分享下面的文件。')+'<button class="secondary" id="viewArchive">'+t('查看归档')+'</button>';}else hideModal();render();if(S.draft?.batchTotal&&!S.draft.needsScan&&S.tab!=='archive'&&S.tab!=='manage'&&!$('archivePrompt')){S.warnings=S.draft.scanMessage?[S.draft.scanMessage]:[];S.parsed=null;showEditor();}break;
  case 'draft':S.draft=event.data;if(typeof SmartScan!=='undefined'){SmartScan.reset();S.userEdited={date:true,amount:true,merchant:true};}showEditor();break;
  case 'scan':{
-   S.draft=event.data.draft;S.warnings=[];
+   S.draft=event.data.draft;loadSplitJoins(S.draft);S.warnings=[];
    if(event.data.first){if(typeof SmartScan!=='undefined')SmartScan.reset();S.parsed=P.parse(event.data.text,{currency:draftCurrency(S.draft)});const tripCurrency=!S.draft.id&&P.tripCurrencyOn(S.draft.date||S.parsed.date,S.days,S.countries);if(tripCurrency&&tripCurrency!==draftCurrency(S.draft)){if(draftCurrency(S.draft)==='CNY')S.warnings.push(P.YUAN_TRIP_NOTICE);S.draft.currency=tripCurrency;S.parsed=P.parse(event.data.text,{currency:tripCurrency});}S.mlkitParsed=S.parsed;S.warnings.push(...S.parsed.warnings);for(const k of ['date','amount','merchant'])if(!S.draft[k]&&S.parsed[k])S.draft[k]=k==='merchant'?P.merchantLabel(S.parsed[k],lang()):S.parsed[k];}
    else S.parsed=null;
    if(event.data.duplicate)S.warnings.push('这个原件已导入过，请确认是否重复报账');
@@ -293,10 +354,13 @@ document.addEventListener('click',e=>{
  if(d.datecandidate){$('editDate').value=d.datecandidate;$('editConfirmed').checked=false;persistFields();followTrip();return;}
  if(d.amountcandidate){$('editAmount').value=d.amountcandidate;$('editConfirmed').checked=false;persistFields();return;}
  if(d.mealmerchant||d.transportmerchant){$('editMerchant').value=d.mealmerchant||d.transportmerchant;$('editConfirmed').checked=false;persistFields();return;}
+ if(d.removemerchant){changeMerchants((saved,code)=>P.removeMerchant(saved,code,d.removemerchant));return;}
  switch(button.id){
+ case 'addMerchant':addMerchant();break;
+ case 'restoreMerchants':changeMerchants(P.restoreMerchants);break;
  case 'archiveExport':S.preserveExport=true;busy(t('正在归档…'));call('archiveExport');break;
  case 'skipArchive':$('archivePrompt').remove();break;
- case 'settingsButton':showSettings();break;
+ case 'settingsButton':S.merchantCountry='';showSettings();break;
  case 'closeModal':closeModal();break;
  case 'todayMonth':S.selectedDay=today();S.month=today().slice(0,7);render();break;
  case 'prevMonth':monthChange(-1);break;case 'nextMonth':monthChange(1);break;
@@ -324,12 +388,12 @@ document.addEventListener('click',e=>{
  case 'backupButton':busy(t('正在打包原件备份…'));call('backup');break;
  }
 });
-document.addEventListener('change',e=>{const join=e.target.dataset?.join;if(join){if(e.target.checked)splitJoins.pages.add(+join);else splitJoins.pages.delete(+join);updateSplit();return;}if(e.target.id==='settingLanguage'||e.target.id==='settingCurrency'){call('setSettings',JSON.stringify({language:$('settingLanguage').value,currency:$('settingCurrency').value}));return;}if(e.target.id==='editCurrency'){if(yuanGuard(fieldData()))return;Object.assign(S.draft,fieldData());reparseCurrency();showEditor();persistFields();return;}if(e.target.id==='markType'||e.target.id==='markCountry'){markTypeChanged();return;}if(e.target.id==='markTo'){markRangeChanged();return;}if(e.target.id==='markFrom'){if($('markDays').value)markDaysChanged();else markRangeChanged();return;}if(e.target.id==='editDate'){persistFields();followTrip();return;}if(e.target.id==='editCategory'){
+document.addEventListener('change',e=>{const join=e.target.dataset?.join;if(join){toggleSplitJoin(+join,e.target.checked);return;}if(e.target.id==='settingLanguage'||e.target.id==='settingCurrency'){call('setSettings',JSON.stringify({language:$('settingLanguage').value,currency:$('settingCurrency').value}));return;}if(e.target.id==='mealCountry'){pickMealCountry(e.target.value);return;}if(e.target.id==='merchantCountry'){S.merchantCountry=e.target.value;$('merchantSettings').outerHTML=merchantSettings();return;}if(e.target.id==='editCurrency'){if(yuanGuard(fieldData()))return;Object.assign(S.draft,fieldData());reparseCurrency();showEditor();persistFields();return;}if(e.target.id==='markType'||e.target.id==='markCountry'){markTypeChanged();return;}if(e.target.id==='markTo'){markRangeChanged();return;}if(e.target.id==='markFrom'){if($('markDays').value)markDaysChanged();else markRangeChanged();return;}if(e.target.id==='editDate'){persistFields();followTrip();return;}if(e.target.id==='editCategory'){
   $('mealMerchantChoices').classList.toggle('hidden',e.target.value!==C[2]);
   $('transportChoices').classList.toggle('hidden',!P.isTransport(e.target.value));
 }if(S.modal==='editor'&&e.target.id?.startsWith('edit'))persistFields();if(e.target.id==='exportFrom'||e.target.id==='exportTo'){S.from=$('exportFrom').value;S.to=$('exportTo').value;exportChanged();}});
 document.addEventListener('input',e=>{if(e.target.id==='markDays'){markDaysChanged();return;}if(S.modal==='editor'&&e.target.id?.startsWith('edit'))updateEditorHints();if(e.target.id==='receiptSearch'){S.search=e.target.value;const pos=e.target.selectionStart;renderReceipts();$('receiptSearch').focus();$('receiptSearch').setSelectionRange(pos,pos);}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();if((e.key==='Enter'||e.key===' ')&&e.target.matches('article.receipt')){e.preventDefault();e.target.click();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();if(e.key==='Enter'&&e.target.id==='merchantName'&&!e.isComposing){e.preventDefault();addMerchant();return;}if((e.key==='Enter'||e.key===' ')&&e.target.matches('article.receipt')){e.preventDefault();e.target.click();}});
 window.handleBack=function(){if(S.viewer){closePreview();return;}if(S.busy)return;if(S.modal){closeModal();return;}if(S.tab==='export'&&S.exportCategory){S.exportCategory=null;render();return;}if(S.tab==='manage'){S.tab='receipts';render();window.scrollTo(0,0);return;}if(S.tab!=='home'){S.tab='home';render();window.scrollTo(0,0);return;}call('quit');};
 if(!S.demo&&window.Native?.monoIcon?.())$('brandIcon').src='iclaim-mono.svg';
 $('settingsButton').innerHTML=icon('settings');
@@ -341,6 +405,7 @@ function demoCall(method,...args){
  const emit=(type,data)=>window.onNative({type,data});
  if(method==='ready'){demoLoad();emit('data',{receipts:[...S.receipts,...(S.trash||[])],days:S.days,countries:S.countries||{},draft:S.draft});return;}
  if(method==='setSettings'){S.settings=JSON.parse(args[0]);try{localStorage.setItem('baozhang-settings',args[0]);}catch(_){}if(S.draft&&!S.draft.id){S.draft.currency=S.settings.currency;demoSave();}emit('settings',{settings:S.settings,draft:S.draft});return;}
+ if(method==='setMerchants'){try{localStorage.setItem('baozhang-merchants',args[0]);}catch(_){}return;}
  if(method==='capture'||method==='importFile'){const [cat,append]=args;if(!append)S.draft={category:cat,date:'',amount:'',merchant:'',location:'',note:'',ocr:'',documents:[]};S.draft.documents.push({name:'sample.jpg',mime:'image/jpeg',pages:1});const text='Tesco\nLondon\n09/10/2026\nSubtotal 10.67\nVAT 2.13\nTOTAL £12.80';S.draft.ocr=text;emit('scan',{draft:S.draft,text,first:!append,duplicate:false,message:'界面演示：这是模拟扫描结果，真实相机和识别需在安卓应用中使用。'});demoSave();return;}
  if(method==='updateDraft'){Object.assign(S.draft,JSON.parse(args[0]));demoSave();return;}
  if(method==='save'){const f=JSON.parse(args[0]);const id=S.draft.id||'demo-'+Date.now(),r={...S.draft,...f,id,amountMinor:P.minor(f.amount),currency:P.normalizeCurrency(f.currency)};S.receipts=S.receipts.filter(o=>o.id!==id);S.receipts.push(r);S.draft=null;demoSave();emit('data',{receipts:[...S.receipts,...(S.trash||[])],days:S.days,draft:null});emit('toast','演示发票已保存');return;}

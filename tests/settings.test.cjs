@@ -16,6 +16,12 @@ const CJK=/[一-鿿]/;
   assert.match(await page.locator('.trip-budget').first().innerText(),/£120\.00/,'Euro receipts are not counted towards the allowance');
   // English: the whole page, in British wording, with user text untouched.
   await page.locator('#settingsButton').click();await page.locator('#settingLanguage').selectOption('en');await page.waitForFunction(()=>document.documentElement.lang==='en-GB');
+  assert.equal(await page.locator('#settingLanguage').evaluate(el=>el.closest('label').querySelector('span').textContent),'Language');
+  for(const [data,expected] of [['正在识别第 3 张发票文字…','Reading the text on receipt 3…'],['正在保留第 2 / 4 个原件…','Keeping original 2 of 4…'],['正在保存文件…','Saving the files…']]){
+   await page.evaluate(data=>window.onNative({type:'busy',data}),data);
+   assert.equal(await page.innerText('#busyText'),expected);
+  }
+  await page.evaluate(()=>idle());
   assert.equal(await page.locator('#modalTitle').innerText(),'Settings & help');await page.locator('#closeModal').click();
   const text=await page.locator('body').innerText();assert.ok(!CJK.test(text),'No Chinese left: '+[...text.split('\n')].filter(l=>CJK.test(l)).join(' | '));
   assert.match(text,/Trip\s/);assert.match(text,/Leave/);assert.match(text,/October 2026/);assert.match(text,/Mon/);assert.match(text,/Tesco/);assert.match(text,/allowance/);assert.equal(await page.title(),'iClaim');

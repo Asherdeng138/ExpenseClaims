@@ -38,6 +38,9 @@ const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),
   await page.locator('[data-join="4"]').check();assert.match(await page.locator('#splitApply').innerText(),/拆成 3 张/);
   await page.locator('#closeModal').click();assert.match(await page.locator('#resumeDraft').innerText(),/多页 PDF/);assert.equal(await page.locator('.pending-total').innerText(),'3');
   await page.locator('#resumeDraft').click();assert.equal(await page.locator('[data-join="4"]').isChecked(),true);
+  await page.reload();await page.locator('#splitApply').waitFor();
+  assert.equal(await page.locator('[data-join="4"]').isChecked(),true,'restore pending page groups after restart');
+  assert.match(await page.locator('#splitApply').innerText(),/拆成 3 张/);
   await page.locator('[data-splitview="2"]').click();await page.waitForFunction(()=>S.viewer?.image);assert.equal(await page.locator('#viewerPage').innerText(),'2 / 4');await page.locator('#viewerClose').click();
   for(const width of [320,360,412]){await page.setViewportSize({width,height:800});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.ok((await page.locator('.split-page label').first().boundingBox()).height>=44);}
   await page.screenshot({path:path.join(report,'android-pdf-split.png')});
@@ -49,13 +52,25 @@ const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),
    assert.match(await page.locator('.attachments').innerText(),n<3?new RegExp('PDF 第 '+n+' 页'):/PDF 第 3–4 页/);
    assert.equal((await page.locator('#scanNotes').innerText()).includes('多页PDF'),false);
    assert.equal(await page.locator('[data-crop]').count(),0);
+   assert.equal(await page.inputValue('#mealCountry'),'GB','receipt '+n+' must start with its own country');
+   assert.equal(await page.inputValue('#editCurrency'),'GBP');
    if(n===3){await page.locator('.attachment-preview').click();await page.waitForFunction(()=>S.viewer?.image);await page.locator('#viewerNext').click();await page.waitForFunction(()=>S.viewer?.image?.naturalWidth===204);assert.equal(await page.locator('#viewerPage').innerText(),'2 / 2');await page.locator('#viewerClose').click();}
    if(n===2){await page.reload();await page.locator('#editAmount').waitFor();assert.match(await page.locator('#modalTitle').innerText(),/2 \/ 5/);}
-   await page.locator('#editConfirmed').check();await page.locator('#saveReceipt').click();
+   await page.locator('#editConfirmed').check();
+   if(n<3){
+    const country=n===1?'FR':'GR';
+    await page.selectOption('#mealCountry',country);
+    assert.equal(await page.inputValue('#mealCountry'),country);
+    assert.equal(await page.inputValue('#editCurrency'),'GBP');
+    assert.equal(await page.inputValue('#editAmount'),n+'.20');
+    assert.equal(await page.isChecked('#editConfirmed'),true);
+    console.log('Receipt',n,'GB ->',country);
+   }else console.log('Receipt 3 GB');
+   await page.locator('#saveReceipt').click();
   }
   assert.ok(requested.some(u=>u.startsWith('one.pdf?raw=1&page=1')),'the detailed scan reads the page of this receipt');
   // The second PDF is asked about separately and can be kept whole.
-  await page.locator('#splitWhole').waitFor();assert.equal(await page.evaluate(()=>window.__state.receipts.length),3);
+  await page.locator('#splitWhole').waitFor();assert.equal(await page.locator('[data-join]:checked').count(),0);assert.equal(await page.evaluate(()=>window.__state.receipts.length),3);
   await page.locator('#splitWhole').click();await page.waitForFunction(()=>document.querySelector('#modalTitle').textContent.includes('4 / 5'));assert.match(await page.locator('.attachments').innerText(),/PDF · 4 页/);
   await page.locator('#editConfirmed').check();await page.locator('#saveReceipt').click();await page.waitForFunction(()=>document.querySelector('#modalTitle').textContent.includes('5 / 5'));
   await page.locator('#editConfirmed').check();await page.locator('#saveReceipt').click();await page.waitForFunction(()=>window.__state.draft===null);

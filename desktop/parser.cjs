@@ -14,7 +14,8 @@
   function normalizeCurrency(c){return CURRENCIES.includes(c)?c:'GBP';}
   function currencyOf(r){return normalizeCurrency(r&&r.currency);}
   function categoryLabel(category,lang){const i=CATEGORIES.indexOf(category);return lang==='en'&&i>=0?CATEGORY_EN[i]:category;}
-  function merchantLabel(name,lang){return lang==='en'&&name==='麦当劳'?"McDonald's":name;}
+  const MERCHANT_EN={'麦当劳':"McDonald's",'肯德基':'KFC','瑞幸咖啡':'Luckin Coffee','全家':'FamilyMart','罗森':'Lawson'};
+  function merchantLabel(name,lang){return lang==='en'&&Object.prototype.hasOwnProperty.call(MERCHANT_EN,name)?MERCHANT_EN[name]:name;}
   function exportNames(category,from,to,lang){
     if(!CATEGORIES.includes(category)||!validDate(from)||!validDate(to)||to<from)throw Error('请选择费用种类和有效日期范围');
     if(lang==='en'){
@@ -457,6 +458,66 @@
   // Business days without a country (older data, or a day marked before countries existed) are UK days.
   function tripCountry(code){return TRIP_COUNTRIES.find(c=>c.code===code)||TRIP_COUNTRIES[0];}
   function countryLabel(code,lang){const c=tripCountry(code);return lang==='en'?c.en:c.zh;}
+  // ---- Subsistence shortcut buttons by country (list approved by the user; at most five each) ----
+  // McDonald's has no restaurants in Iceland, and its Russian ones became Vkusno i tochka.
+  const COUNTRY_MERCHANTS={
+    GB:MEAL_MERCHANTS,CN:['麦当劳','肯德基','瑞幸咖啡','全家','罗森'],
+    NL:['麦当劳','Albert Heijn','Jumbo','Lidl','FEBO'],BE:['麦当劳','Delhaize','Colruyt','Carrefour','Quick'],LU:['麦当劳','Cactus','Delhaize','Lidl','Aldi'],
+    DE:['麦当劳','REWE','EDEKA','Lidl','Aldi'],FR:['麦当劳','Carrefour','E.Leclerc','Monoprix','Paul'],CH:['麦当劳','Migros','Coop','Denner','Lidl'],
+    PL:['麦当劳','Biedronka','Żabka','Lidl','KFC'],IT:['麦当劳','Esselunga','Coop','Conad','Autogrill'],AT:['麦当劳','SPAR','BILLA','HOFER','Nordsee'],
+    GR:['麦当劳','Sklavenitis','AB Vassilopoulos','Lidl',"Goody's"],ES:['麦当劳','Mercadona','Carrefour','Dia','El Corte Inglés'],IE:['麦当劳','Tesco','Dunnes Stores','SuperValu','Centra'],
+    PT:['麦当劳','Continente','Pingo Doce','Lidl','A Padaria Portuguesa'],FI:['麦当劳','K-Market','S-market','Lidl','Hesburger'],CZ:['麦当劳','Albert','BILLA','Kaufland','Tesco'],
+    SK:['麦当劳','Tesco','BILLA','Kaufland','Lidl'],HU:['麦当劳','Tesco','SPAR','Lidl','PENNY'],SE:['麦当劳','ICA','Coop','Pressbyrån','MAX'],
+    DK:['麦当劳','Netto','Føtex','REMA 1000','7-Eleven'],NO:['麦当劳','REMA 1000','KIWI','Coop','Narvesen'],IS:['Bónus','Krónan','Hagkaup','Costco','KFC'],
+    RS:['麦当劳','Maxi','IDEA','Lidl','KFC'],RO:['麦当劳','Kaufland','Lidl','Mega Image','Profi'],BG:['麦当劳','Kaufland','Lidl','BILLA','Happy Bar & Grill'],
+    RU:['Pyaterochka','Perekrestok','Magnit','Vkusno i tochka',"Rostic's"],
+    ZA:['麦当劳','Pick n Pay','Checkers','Woolworths',"Nando's"],
+    HR:['麦当劳','Konzum','Lidl','Kaufland','SPAR'],IL:['麦当劳','Shufersal','Rami Levy','Carrefour','Aroma']
+  };
+  // The user's own changes are kept as differences, {CN:{add:[names],hide:[names]}}, so a later
+  // version can improve the built-in lists without undoing what was added or removed.
+  const MERCHANT_NAME_MAX=60,MERCHANT_ADD_MAX=20;
+  const merchantName=v=>typeof v==='string'?v.normalize('NFC').replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,MERCHANT_NAME_MAX).trim():'';
+  const merchantKey=name=>merchantLabel(name,'en').normalize('NFKC').toLowerCase().replace(/[\s'’`.-]/g,'')||name;
+  const hasMerchant=(list,name)=>list.some(n=>merchantKey(n)===merchantKey(name));
+  function cleanMerchants(saved){
+    const out={};if(!saved||typeof saved!=='object')return out;
+    for(const {code} of TRIP_COUNTRIES){
+      const own=Object.prototype.hasOwnProperty.call(saved,code)?saved[code]:null,builtIn=COUNTRY_MERCHANTS[code],add=[],names=v=>Array.isArray(v)?v:[];if(!own||typeof own!=='object')continue;
+      const hide=builtIn.filter(n=>names(own.hide).includes(n));
+      for(const v of names(own.add)){const name=merchantName(v);if(name&&add.length<MERCHANT_ADD_MAX&&!hasMerchant(add,name)&&!hasMerchant(builtIn,name))add.push(name);}
+      if(add.length||hide.length)out[code]={add,hide};
+    }
+    return out;
+  }
+  // The buttons for one country: the built-in names still wanted, then the user's own.
+  function merchantsFor(saved,code){
+    const country=tripCountry(code).code,own=cleanMerchants(saved)[country]||{add:[],hide:[]};
+    return COUNTRY_MERCHANTS[country].filter(n=>!own.hide.includes(n)).concat(own.add);
+  }
+  function changeMerchants(saved,code,change){
+    const next=cleanMerchants(saved),country=tripCountry(code).code,own=next[country]||{add:[],hide:[]};
+    next[country]=change(own,COUNTRY_MERCHANTS[country]);return cleanMerchants(next);
+  }
+  function addMerchant(saved,code,value){
+    const name=merchantName(value);if(!name)throw Error('请输入商家名称');
+    if(hasMerchant(merchantsFor(saved,code),name))throw Error('这个商家已经在列表里');
+    return changeMerchants(saved,code,(own,builtIn)=>{
+      // Typing the name of a removed built-in merchant brings it back.
+      if(hasMerchant(builtIn,name))return {add:own.add,hide:own.hide.filter(n=>merchantKey(n)!==merchantKey(name))};
+      if(own.add.length>=MERCHANT_ADD_MAX)throw Error('每个国家最多添加 20 个商家');
+      return {add:own.add.concat(name),hide:own.hide};
+    });
+  }
+  function removeMerchant(saved,code,name){return changeMerchants(saved,code,(own,builtIn)=>({add:own.add.filter(n=>n!==name),hide:builtIn.includes(name)?own.hide.concat(name):own.hide}));}
+  function restoreMerchants(saved,code){return changeMerchants(saved,code,own=>({add:own.add,hide:[]}));}
+  function hasHiddenMerchants(saved,code){return !!cleanMerchants(saved)[tripCountry(code).code]?.hide.length;}
+  // Whose merchants to offer: the trip country on that date, otherwise the only country a currency
+  // points to. Euros without a trip could be anywhere, so '' leaves the choice to the user.
+  function merchantCountry(date,currency,days,countries){
+    if(days&&days[date]==='business')return tripCountry(countries&&countries[date]).code;
+    return currency==='CNY'?'CN':currency==='EUR'?'':'GB';
+  }
   const CITY_MONTHLY_LIMIT_MINOR=15000;
   function monthlyTransportBudgets(rows){
     const months=new Map();
@@ -526,6 +587,6 @@
     const byCurrency=totals(list);
     return {...r,category:cat,categoryLabel:cat==='all'?(lang==='en'?'All categories':'全部类别'):categoryLabel(cat,lang),count:list.length,totals:byCurrency,totalMinor:byCurrency[normalizeCurrency(currency)]||0};
   }
-  const api={TRIP_COUNTRIES,tripCountry,countryLabel,tripCurrencyOn,yuanReplacement,YUAN_TRIP_NOTICE,CURRENCIES,CURRENCY_SYMBOLS,CURRENCY_NAMES,CURRENCY_OPTIONS,CATEGORY_EN,MONTHS_EN,normalizeCurrency,currencyOf,categoryLabel,merchantLabel,formatMoney,formatTotals,SUMMARY_PERIODS,summaryRange,summarize,CATEGORIES,MEAL_MERCHANTS,TRANSPORT_MERCHANT,isTransport,MEAL_DAILY_LIMIT_MINOR,CITY_MONTHLY_LIMIT_MINOR,monthlyTransportBudgets,tripBudgets,receiptDuplicates,exportNames,iso,validDate,minor,money,parse,filter,totals};
+  const api={TRIP_COUNTRIES,tripCountry,countryLabel,tripCurrencyOn,yuanReplacement,YUAN_TRIP_NOTICE,CURRENCIES,CURRENCY_SYMBOLS,CURRENCY_NAMES,CURRENCY_OPTIONS,CATEGORY_EN,MONTHS_EN,normalizeCurrency,currencyOf,categoryLabel,merchantLabel,formatMoney,formatTotals,SUMMARY_PERIODS,summaryRange,summarize,CATEGORIES,MEAL_MERCHANTS,COUNTRY_MERCHANTS,MERCHANT_NAME_MAX,cleanMerchants,merchantsFor,addMerchant,removeMerchant,restoreMerchants,hasHiddenMerchants,merchantCountry,TRANSPORT_MERCHANT,isTransport,MEAL_DAILY_LIMIT_MINOR,CITY_MONTHLY_LIMIT_MINOR,monthlyTransportBudgets,tripBudgets,receiptDuplicates,exportNames,iso,validDate,minor,money,parse,filter,totals};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ReceiptParser=api;
 })(typeof window!=='undefined'?window:globalThis);

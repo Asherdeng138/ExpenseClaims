@@ -10,13 +10,13 @@ An offline receipt organiser for expense claims: photograph or import receipts �
 
 **[Download the latest release →](https://github.com/Asherdeng138/ExpenseClaims/releases/latest)** (no sign-in needed)
 
-Current version: **Android 0.6.0 / Windows 0.7.0** (2026-12-29)
+Current version: **Android 1.0.0 / Windows 1.0.0** (2026-12-29)
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| Android | `BaoZhang-0.6.0.apk` | Android 8.0 or later. Signed with the same key as earlier versions: **install over the old version, don't uninstall it** (uninstalling deletes the receipts on your phone). |
-| Windows | `BaoZhang-Desktop-0.7.0.zip` (**recommended**) | Windows 10/11, 64-bit. Extract the whole ZIP, then run `iClaim.exe` inside it. Uses your existing data folder. |
-| Windows | `BaoZhang-Desktop-Setup-0.7.0.exe` | Installer: current user only, no administrator rights, Start menu and desktop shortcuts. Uninstalling keeps your receipts. |
+| Android | [BaoZhang-1.0.0.apk](https://github.com/Asherdeng138/ExpenseClaims/releases/download/v1.0.0/BaoZhang-1.0.0.apk) | Android 8.0 or later. Signed with the same key as earlier versions: **install over the old version, don't uninstall it** (uninstalling deletes the receipts on your phone). |
+| Windows | [BaoZhang-Desktop-1.0.0.zip](https://github.com/Asherdeng138/ExpenseClaims/releases/download/v1.0.0/BaoZhang-Desktop-1.0.0.zip) (**recommended**) | Windows 10/11, 64-bit. Extract the whole ZIP, then run `iClaim.exe` inside it. Uses your existing data folder. |
+| Windows | [BaoZhang-Desktop-Setup-1.0.0.exe](https://github.com/Asherdeng138/ExpenseClaims/releases/download/v1.0.0/BaoZhang-Desktop-Setup-1.0.0.exe) | Installer: current user only, no administrator rights, Start menu and desktop shortcuts. Uninstalling keeps your receipts. |
 
 From Windows 0.4.0 the portable EXE is no longer provided: each time it started it silently unpacked about 600 MB with no window for a long time, and browsers and Windows Security often blocked it.
 
@@ -31,12 +31,14 @@ The release page lists the SHA-256 of every file; check a download with `Get-Fil
 
 See [User guide · Upgrading, changing devices and backups](docs/user-guide.en.md#9-upgrading-changing-devices-and-backups).
 
-### What's new (Android 0.6.0 / Windows 0.7.0)
+### What’s new in 1.0.0?
 
-- **Faster, more accurate scanning**: the offline scanning steps were rewritten. Windows uses several CPU cores; Android reads everything with a small model and takes a closer look only at lines it is unsure about.
-- **Multi-page PDFs**: when one PDF holds several receipts, every page is shown first. Each page is one receipt by default; you can join neighbouring pages or keep the whole file as one receipt, then check them one by one.
-- **Chinese yuan and Chinese dates**: yuan (CNY) can be selected, and Chinese till receipts, VAT invoices, train tickets and dates such as `2026年10月9日` are read.
-- **Trips to China**: recorded in yuan, showing a running total for now. Exchange rates aren't available yet, so on trips elsewhere yuan is changed back to the local currency with a notice.
+**Faster offline scanning on Android and Windows.** Android reads the whole receipt with a lightweight model, then takes a closer look at lines it is less sure about. Windows uses multiple CPU cores. You can check the date, amount paid and merchant before saving. Dates without a year appear as suggestions only.
+
+- **Split a PDF into several receipts.** Preview each page, join neighbouring pages or keep the whole file. Your page groups survive a restart. On Windows you can skip a PDF during import and keep the rest of the batch.
+- **Chinese yuan and Chinese receipts.** Read Chinese till receipts, VAT invoices, train tickets and dates. Trips to China show a running total in yuan. Exports keep totals separate for each currency. There is no exchange rate conversion.
+- **Merchant shortcuts by country.** Add or remove merchants for each destination. On Android, changing the country for one receipt in a PDF no longer affects the next receipt.
+- **Clearer English interface.** Settings and scan progress use English throughout. Android shows the full month and year at larger text sizes.
 
 Data formats are unchanged on both platforms, so your receipts, calendar and settings carry over when you install over the old version. See the [changelog](docs/CHANGELOG.md) (Chinese) for full details.
 
@@ -49,6 +51,7 @@ Data formats are unchanged on both platforms, so your receipts, calendar and set
 - **Batch import**: on Android, pick several files and check them one by one, resuming later if you close the app; on Windows, drag files anywhere onto the window or paste a copied WeChat image. Each image is one receipt. A multi-page PDF can be split into one receipt per page, with neighbouring pages joined where needed, or kept as one receipt; receipts are then read and confirmed one by one (from Android 0.5.0 / Windows 0.6.0).
 - **Calendar**: green for business trips, red for office days, blue for leave; mark ranges of dates. Separate from expense types. The calendar also shows progress against the travel subsistence and local travel allowances.
 - **Trip countries**: when marking a trip, choose the country and number of days. The UK is £50 a day; other countries in the company's Europe region use its daily subsistence rate in euros (e.g. Germany, France, the Netherlands €50; Switzerland and the Nordic countries €60; Italy, Spain, Poland and others €40). A receipt dated on a trip day switches to that country's currency, which you can change back. Trips to China are recorded in Chinese yuan with a running total only, as no daily allowance is set. Exchange rates aren't available yet, so on trips elsewhere yuan is changed back to the local currency with a notice.
+- **Merchants by country**: if the merchant isn't read, pick one that is common in the trip country (up to five built in for each), switch country, or type any name. Add or remove merchants for each country in settings. The lists are saved on the device and kept when the app is updated; they aren't shared between phone and computer.
 - **Allowance reminders** (reminders only; never block saving or exporting):
   - Travel subsistence: the country's daily rate × consecutive trip days, with any one day allowed to go over. A change of country, or an office, leave or unmarked day, starts a new trip; month and year boundaries don't. Only subsistence receipts in that country's currency count.
   - Local travel: £150 per calendar month, pound receipts only; hidden while the currency setting is euros or yuan.

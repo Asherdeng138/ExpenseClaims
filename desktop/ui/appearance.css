@@ -245,3 +245,16 @@ main>.home-block,main>.two-col,main>.workbench,main>.archive-panel,main>.page-he
 .split-page.zoomed .split-thumb{height:auto;min-height:190px;cursor:zoom-out}
 .split-page.zoomed .split-thumb canvas{max-height:none}
 #splitDialog .dialog-actions{margin-top:12px}
+
+/* Merchant buttons by country, and the list in Settings */
+.merchant-settings h3{margin:18px 0 4px;font-size:14px}
+.merchant-settings p{margin:0 0 10px}
+.merchant-settings label{display:flex;flex-direction:column;gap:7px;margin-bottom:12px;font-size:11px;font-weight:600}
+.meal-merchants select{width:100%;min-height:40px;margin:0 0 9px;padding:8px 10px;font-size:13px;color:var(--ink);background:var(--white,#fff);border:1px solid var(--line);border-radius:8px}
+.meal-merchants .merchant-none{margin:0}
+.merchant-list{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 10px}
+.merchant-list span{display:inline-flex;align-items:center;max-width:100%;padding-left:11px;font-size:13px;overflow-wrap:anywhere;color:var(--ink);background:#f5f4f5;border:1px solid var(--line);border-radius:8px}
+.merchant-list button{flex:none;min-width:36px;min-height:36px;font-size:17px;line-height:1;color:var(--muted);background:none;border:0}
+.merchant-add{display:flex;gap:8px}
+.merchant-add input{flex:1;min-width:0;min-height:42px;padding:9px;font-size:15px;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:9px}
+.merchant-add button{flex:none;width:auto;margin:0;padding:0 18px}

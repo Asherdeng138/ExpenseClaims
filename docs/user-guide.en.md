@@ -2,7 +2,7 @@
 
 English | [中文](user-guide.md)
 
-BaoZhang (随手报账) is an offline receipt organiser for expense claims, for Android phones and Windows PCs. This guide covers Android 0.6.0 and Windows 0.7.0. The phone and the computer each keep their own data; they do not sync.
+BaoZhang (随手报账) is an offline receipt organiser for expense claims, for Android phones and Windows PCs. This guide covers Android 1.0.0 and Windows 1.0.0. The phone and the computer each keep their own data; they do not sync.
 
 ## 1. Download and install
 
@@ -44,6 +44,8 @@ Local travel (Tube), Long-distance travel, Travel subsistence, Office supplies, 
 1. On the home screen tap "Add receipt", then choose the expense type.
 2. Tap "Take a photo", or "Import images / PDFs" (press and hold to pick several, up to 30 files at a time). Each image is one receipt; for a receipt with several pages, use "Add a photo" or "Add an attachment" while checking it.
    - When one PDF holds several receipts, both apps show every page first (from Android 0.5.0 / Windows 0.6.0). Each page is one receipt by default. Tick "Continues from previous page" where a page belongs to the receipt before it, then choose "Split into N receipts and read them". If the whole PDF is one receipt, choose "Keep as one receipt". On the computer you can still choose "Split PDF" later while checking it.
+   - When importing on Windows, choose “Don’t import this PDF”, close the split dialogue or press Esc to skip that PDF. The source file and other receipts in the batch are kept. When you reopen “Split PDF” for an existing receipt, closing the dialogue leaves that receipt in place.
+   - If you quit the app while grouping pages, both apps remember which pages you ticked. The phone asks again on restart. On Windows, open the receipt in the workbench and choose “Split PDF” to continue.
 3. The app crops, straightens and reads the receipt on your phone, which takes about 10–30 seconds. If the crop is wrong, tap "Crop / straighten" and drag the four corners. The original image is always kept.
 4. Check the date, total paid and merchant. Suggestions read from the receipt appear as buttons you can tap to fill in; anything the app isn't sure of is left blank for you to fill in. Location and notes are optional.
 5. Tick "I’ve checked the date, total paid, merchant and expense type." and tap "Confirm and save". When importing several files, the next one opens automatically, and you can come back to an unfinished batch later.
@@ -72,6 +74,13 @@ Local travel (Tube), Long-distance travel, Travel subsistence, Office supplies, 
 - A receipt dated on a trip day automatically switches to that country's currency. You can change it back by hand.
 - Trips to China are recorded in Chinese yuan. No daily allowance is set yet, so only the running total is shown. Exchange rates aren't available yet: on trips elsewhere, yuan is changed back to the local currency with a notice. The amount isn't converted, so please check it.
 - Allowances for Switzerland, the Nordic countries and Eastern Europe are set in euros by company policy. Receipts in local currencies (such as CHF or PLN) aren't supported yet.
+
+### Merchants by country (travel subsistence)
+
+- If the merchant isn't read, use the buttons for merchants common in that country. They follow the trip country. On other dates, pounds show the UK and yuan show China; for euros you choose a country once and it's remembered.
+- You can switch country above the buttons. That only changes the buttons, not the currency or calendar. You can also type any other name.
+- Under "Common subsistence merchants" in settings, choose a country to add or remove merchants. Built-in ones can be removed too; "Restore built-in merchants" brings them back.
+- The lists are saved on the device and kept when the app is updated. They aren't shared between phone and computer, and restoring a backup doesn't bring them across.
 
 ## 6. Allowance reminders (reminders only; they never stop you saving or exporting)
 

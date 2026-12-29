@@ -1,6 +1,6 @@
 {
   "name": "baozhang-desktop",
-  "version": "0.7.0",
+  "version": "1.0.0",
   "description": "iClaim 电脑端",
   "author": "Asher Deng",
   "license": "UNLICENSED",
@@ -11,7 +11,7 @@
     "build": "node tools/build.cjs",
     "start": "electron .",
     "test": "node --test tests/service.test.cjs",
-    "test:ui": "node tests/ui.test.cjs && node tests/settings-ui.test.cjs && node tests/trips-ui.test.cjs",
+    "test:ui": "node tests/ui.test.cjs && node tests/settings-ui.test.cjs && node tests/trips-ui.test.cjs && node tests/merchants-ui.test.cjs",
     "test:split": "node tests/split-ui.test.cjs",
     "test:settings": "node tests/settings-electron.test.cjs",
     "smoke": "node tests/smoke.cjs",
