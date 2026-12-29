@@ -11,7 +11,7 @@ async function saveAndWait(){
  await window.waitForFunction(form=>!form.isConnected,previous);
  await previous.dispose();
 }
-await window.locator('#addBtn').click();await window.locator('[data-importcat="0"]').click();await window.locator('#chooseFiles').click();await window.waitForSelector('.list-row');assert.equal(await window.locator('.list-row').count(),3);await window.locator('#scanSelected').click();await window.waitForFunction(()=>document.querySelector('#activity').classList.contains('hidden'),{},{timeout:240000});
+await window.locator('#addBtn').click();await window.locator('[data-importcat="0"]').click();await window.locator('#chooseFiles').click();await window.locator('#splitDialog[open]').waitFor();await window.locator('#splitWhole').click();await window.waitForSelector('.list-row');assert.equal(await window.locator('.list-row').count(),3);await window.locator('#scanSelected').click();await window.waitForFunction(()=>document.querySelector('#activity').classList.contains('hidden'),{},{timeout:240000});
 const records=await window.evaluate(()=>Desktop.list());assert.equal(records.receipts.length,3);assert.equal(records.receipts.filter(r=>r.status==='failed').length,0);
 const first=records.receipts.find(r=>r.filename==='test-receipt.png');assert.match(first.ocrText,/TEST SHOP/i);assert.equal(first.amountMinor,2480);assert.equal(first.date,'2026-10-10');
 await window.locator('[data-row="'+first.id+'"]').click();await window.locator('#editAmount').fill('25.90');await window.locator('#editMerchant').fill('Test Shop — corrected');await window.locator('#editLocation').fill('London');await window.locator('#editConfirmed').check();await window.screenshot({path:path.join(report,'desktop-review.png')});await saveAndWait();

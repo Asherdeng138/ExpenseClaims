@@ -28,7 +28,7 @@ final class ExportService {
                     JSONObject d=attachments.getJSONObject(i);File f=docs.file(d.getString("name"));if(!f.isFile())throw new IOException("找不到附件，请恢复备份后导出");
                     if(d.getString("mime").equals("application/pdf")){
                         try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer renderer=new PdfRenderer(fd)){
-                            for(int p=0;p<renderer.getPageCount();p++){Bitmap b=Documents.pdfPage(renderer,p,2200);try{addPage(output,b,page++);}finally{b.recycle();}}
+                            int[] range=Documents.pageRange(d,renderer.getPageCount());for(int p=range[0];p<range[1];p++){Bitmap b=Documents.pdfPage(renderer,p,2200);try{addPage(output,b,page++);}finally{b.recycle();}}
                         }
                     }else{CropSpec crop=Documents.crop(d);Bitmap b=Documents.image(f,crop==null?2400:3600);if(b==null)throw new IOException("无法解码发票图片");b=Documents.applyCrop(b,crop);try{addPage(output,b,page++);}finally{b.recycle();}}
                 }

@@ -1,7 +1,7 @@
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
 const {PDFDocument}=require('pdf-lib'),ExcelJS=require('exceljs'),{zipSync,unzipSync}=require('fflate');
 const P=require('./parser.cjs'),I18N=require('./i18n.cjs');
-const MAX_FILE=50*1024*1024,MAX_BACKUP=250*1024*1024;
+const MAX_FILE=50*1024*1024,MAX_BACKUP=250*1024*1024,MAX_SPLIT_PAGES=200;
 const safeText=(v,max=500)=>String(v??'').trim().slice(0,max);
 // On Windows a reader can briefly lock the destination. Retry the same
 // atomic rename without unlinking the last good ledger or changing permissions.
@@ -40,7 +40,7 @@ class Store{
  list(){return structuredClone(this.state);}
  settings(){return {...this.state.settings};}
  // Receipts still waiting to be confirmed follow the new currency; confirmed ones keep their own.
- async setSettings(fields){const settings=checkSettings(fields),next=this.list();next.settings=settings;for(const r of next.receipts)if(!r.confirmed&&!r.deletedAt)r.currency=settings.currency;return this.commit(next);}
+ async setSettings(fields){const settings=checkSettings(fields),next=this.list();next.settings=settings;for(const r of next.receipts)if(!r.confirmed&&!r.deletedAt)r.currency=settings.currency==='CNY'&&P.yuanReplacement(r.date,next.days,next.tripCountries)||settings.currency;return this.commit(next);}
  get(id){const r=this.state.receipts.find(r=>r.id===id);if(!r)throw Error('发票不存在');return r;}
  attachment(r){if(!/^[a-f0-9-]{36}\.(pdf|png|jpg|jpeg|webp)$/i.test(r.blob))throw Error('附件路径无效');return path.join(this.docs,r.blob);}
  async commit(next){const temp=this.file+'.tmp';await fs.writeFile(temp,JSON.stringify(next));const handle=await fs.open(temp,'r+');try{await handle.sync();}finally{await handle.close();}
@@ -59,22 +59,63 @@ class Store{
  }catch(e){errors.push({name,message:e.message});}}
  try{if(added.length)await this.commit(next);}catch(e){for(const name of created)await fs.rm(path.join(this.docs,name),{force:true});throw e;}
  return {data:this.list(),added,errors,duplicates};}
+ // One PDF often holds a different receipt on every page. `sizes` lists how many consecutive pages
+ // each receipt takes and must cover the whole file, so no page can be lost. Page contents are copied
+ // unchanged; the combined record is replaced only after every new original has been written.
+ async splitPdf(id,sizes){
+  const r=this.get(id);
+  if(r.confirmed||r.deletedAt||r.archivedAt||r.mime!=='application/pdf')throw Error('只能拆分尚未确认的多页 PDF');
+  if(!Array.isArray(sizes)||sizes.length<2||sizes.length>MAX_SPLIT_PAGES||sizes.some(n=>!Number.isInteger(n)||n<1))throw Error('PDF 拆分方式无效');
+  let source;
+  try{source=await PDFDocument.load(await fs.readFile(this.attachment(r)),{updateMetadata:false});}
+  catch(e){throw Error(/encrypt/i.test(e.message)?r.filename+' 是加密 PDF':'无法读取这份 PDF，请保留整份或分别导入');}
+  const pages=source.getPageCount();
+  if(sizes.reduce((a,b)=>a+b,0)!==pages)throw Error('PDF 拆分方式无效');
+  const next=this.list(),hashes=new Set(next.receipts.filter(x=>x.id!==id).map(x=>x.sha256));
+  const L=(zh,params)=>I18N.t(this.state.settings.language,zh,params),pad=n=>String(n).padStart(String(pages).length,'0');
+  const stem=r.filename.replace(/\.pdf$/i,''),rows=[],created=[];
+  let first=1,duplicates=0,total=0;
+  try{
+   for(const size of sizes){
+    const last=first+size-1,part=await PDFDocument.create({updateMetadata:false});
+    for(const page of await part.copyPages(source,Array.from({length:size},(_,i)=>first-1+i)))part.addPage(page);
+    const bytes=Buffer.from(await part.save()),sha=await importHash(bytes);
+    total+=bytes.length;
+    if(bytes.length>MAX_FILE||total>MAX_BACKUP)throw Error('拆分后的文件过大，请保留整份 PDF 或分批导入');
+    if(hashes.has(sha))duplicates++;
+    else{
+     const newId=crypto.randomUUID(),blob=newId+'.pdf',suffix='_'+(size===1?L('第{n}页',{n:pad(first)}):L('第{from}-{to}页',{from:pad(first),to:pad(last)}))+'.pdf';
+     created.push(blob);await fs.writeFile(path.join(this.docs,blob),bytes);
+     rows.push({id:newId,blob,sha256:sha,filename:stem.slice(0,240-suffix.length)+suffix,mime:'application/pdf',size:bytes.length,category:r.category,currency:P.currencyOf(r),date:'',amountMinor:null,merchant:'',location:r.location,note:r.note,ocrText:'',warnings:[],status:'pending',confirmed:false,createdAt:r.createdAt});
+     hashes.add(sha);
+    }
+    first=last+1;
+    await new Promise(resolve=>setImmediate(resolve));
+   }
+   next.receipts.splice(next.receipts.findIndex(x=>x.id===id),1,...rows);
+   await this.commit(next);
+  }catch(e){for(const name of created)await fs.rm(path.join(this.docs,name),{force:true});throw e;}
+  // The pages are safe in their own files now; a briefly locked combined file must not report a failed split.
+  try{await fs.rm(this.attachment(r),{force:true});}catch(e){console.error('拆分后的整份 PDF 清理失败：',e.message);}
+  return {data:this.list(),added:rows.map(x=>x.id),duplicates};
+ }
  async read(id){const r=this.get(id);return {bytes:new Uint8Array(await fs.readFile(this.attachment(r))),mime:r.mime,filename:r.filename};}
  async save(id,fields){const r=this.get(id);if(r.deletedAt)throw Error("请先从回收站恢复发票");checkCategory(fields.category);
  const date=safeText(fields.date,10),amount=safeText(fields.amount,20);if(date&&!P.validDate(date))throw Error('请输入有效日期');
  const amountMinor=amount?P.minor(amount):null,merchant=safeText(fields.merchant,150);
  if(fields.confirmed===true&&(!date||amountMinor===null||!merchant))throw Error('确认保存前请填写日期、金额和商家');
+ const currency=fields.currency===undefined?P.currencyOf(r):checkCurrency(fields.currency);if(currency==='CNY'&&P.yuanReplacement(date,this.state.days,this.state.tripCountries))throw Error('汇率功能还未上线，人民币目前只能用于中国出差，请改用出差国家的货币');
  const next=this.list(),at=next.receipts.findIndex(x=>x.id===id);
- next.receipts[at]={...r,category:fields.category,currency:fields.currency===undefined?P.currencyOf(r):checkCurrency(fields.currency),date,amountMinor,merchant,location:safeText(fields.location,200),note:safeText(fields.note,2000),confirmed:fields.confirmed===true,status:fields.confirmed===true?'confirmed':r.ocrText?'review':'pending',updatedAt:new Date().toISOString()};
+ next.receipts[at]={...r,category:fields.category,currency,date,amountMinor,merchant,location:safeText(fields.location,200),note:safeText(fields.note,2000),confirmed:fields.confirmed===true,status:fields.confirmed===true?'confirmed':r.ocrText?'review':'pending',updatedAt:new Date().toISOString()};
  return this.commit(next);}
  async recognized(id,result){const r=this.get(id);if(r.confirmed||r.deletedAt)return this.list();const next=this.list(),n=next.receipts.find(x=>x.id===id);
  if(result.error){n.status='failed';n.warnings=[safeText(result.error,500)];}
- else{const text=safeText(result.text,100000);let parsed=P.parse(text,{currency:P.currencyOf(n)});
- // A receipt dated on a marked trip day uses that country's currency (pounds in the UK, euros elsewhere).
- const tripCurrency=P.tripCurrencyOn(n.date||parsed.date,next.days,next.tripCountries);if(tripCurrency&&tripCurrency!==n.currency){n.currency=tripCurrency;parsed=P.parse(text,{currency:tripCurrency});}
+ else{const text=safeText(result.text,100000);let notes=[],parsed=P.parse(text,{currency:P.currencyOf(n)});
+ // A receipt dated on a marked trip day uses that country's currency (pounds in the UK, renminbi in China, euros elsewhere).
+ const tripCurrency=P.tripCurrencyOn(n.date||parsed.date,next.days,next.tripCountries);if(tripCurrency&&tripCurrency!==n.currency){notes=n.currency==='CNY'?[P.YUAN_TRIP_NOTICE]:[];n.currency=tripCurrency;parsed=P.parse(text,{currency:tripCurrency});}
  n.ocrText=text;n.date=n.date||parsed.date;n.merchant=n.merchant||P.merchantLabel(parsed.merchant,this.state.settings.language);
  if(n.amountMinor===null&&parsed.amount)n.amountMinor=P.minor(parsed.amount);
- n.warnings=[...parsed.warnings,...(Array.isArray(result.warnings)?result.warnings.map(v=>safeText(v,300)):[])];n.status='review';}
+ n.warnings=[...notes,...parsed.warnings,...(Array.isArray(result.warnings)?result.warnings.map(v=>safeText(v,300)):[])];n.status='review';}
  return this.commit(next);}
  async remove(ids){const set=checkIds(ids),removed=this.state.receipts.filter(r=>set.has(r.id)),next=this.list();next.receipts=next.receipts.filter(r=>!set.has(r.id));await this.commit(next);for(const r of removed)await fs.rm(this.attachment(r),{force:true});return this.list();}
  async archive(ids){const set=checkIds(ids),next=this.list();for(const id of set){const r=next.receipts.find(r=>r.id===id);if(!r||r.deletedAt)throw Error('发票不存在或已在回收站');r.archivedAt=r.archivedAt||Date.now();}return this.commit(next);}

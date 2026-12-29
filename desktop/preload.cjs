@@ -9,7 +9,7 @@ read:id=>call('read',id),save:(id,fields)=>call('save',id,fields),
 preview:id=>call('preview',id),
 recognized:(id,result)=>call('recognized',id,result),ocr:bytes=>call('ocr',bytes),
 archiveExport:()=>call('archiveExport'),trash:ids=>call('trash',ids),recover:ids=>call('recover',ids),purgeTrash:ids=>call('purgeTrash',ids),unarchive:ids=>call('unarchive',ids),
-remove:ids=>call('remove',ids),mark:(from,to,type,country)=>call('mark',from,to,type,country),
+remove:ids=>call('remove',ids),splitPdf:(id,sizes)=>call('splitPdf',id,sizes),mark:(from,to,type,country)=>call('mark',from,to,type,country),
 export:q=>call('export',q),openExport:()=>call('openExport'),
 backup:()=>call('backup'),restore:()=>call('restore')
 });

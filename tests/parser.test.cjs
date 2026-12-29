@@ -216,7 +216,7 @@ test('English export names and summary labels',()=>{
  assert.equal(P.merchantLabel('麦当劳','en'),"McDonald's");assert.equal(P.merchantLabel('麦当劳','zh'),'麦当劳');
 });
 test('trip countries: Hanshow Europe-region daily meal allowances, UK kept at £50',()=>{
- const want={GB:['GBP',5000],NL:['EUR',5000],BE:['EUR',5000],LU:['EUR',5000],DE:['EUR',5000],FR:['EUR',5000],CH:['EUR',6000],PL:['EUR',4000],IT:['EUR',4000],AT:['EUR',5000],GR:['EUR',4000],ES:['EUR',4000],IE:['EUR',5000],PT:['EUR',4000],FI:['EUR',6000],CZ:['EUR',4000],SK:['EUR',4000],HU:['EUR',4000],SE:['EUR',6000],DK:['EUR',6000],NO:['EUR',6000],IS:['EUR',6000],RS:['EUR',4000],RO:['EUR',4000],BG:['EUR',4000],RU:['EUR',4000],ZA:['EUR',4000],HR:['EUR',4000],IL:['EUR',5000]};
+ const want={GB:['GBP',5000],CN:['CNY',0],NL:['EUR',5000],BE:['EUR',5000],LU:['EUR',5000],DE:['EUR',5000],FR:['EUR',5000],CH:['EUR',6000],PL:['EUR',4000],IT:['EUR',4000],AT:['EUR',5000],GR:['EUR',4000],ES:['EUR',4000],IE:['EUR',5000],PT:['EUR',4000],FI:['EUR',6000],CZ:['EUR',4000],SK:['EUR',4000],HU:['EUR',4000],SE:['EUR',6000],DK:['EUR',6000],NO:['EUR',6000],IS:['EUR',6000],RS:['EUR',4000],RO:['EUR',4000],BG:['EUR',4000],RU:['EUR',4000],ZA:['EUR',4000],HR:['EUR',4000],IL:['EUR',5000]};
  assert.deepEqual(Object.fromEntries(P.TRIP_COUNTRIES.map(c=>[c.code,[c.currency,c.dailyMinor]])),want);
  assert.equal(P.countryLabel('DE','zh'),'德国');assert.equal(P.countryLabel('DE','en'),'Germany');assert.equal(P.countryLabel(undefined,'en'),'United Kingdom','No country means the UK');assert.equal(P.tripCountry('XX').code,'GB');
 });

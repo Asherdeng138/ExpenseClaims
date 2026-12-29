@@ -28,10 +28,10 @@ public class XlsxWriterTest {
     @Test public void mixedCurrenciesHaveSeparateTotalsAndEnglishFollowsLanguage() throws Exception {
         File file=File.createTempFile("expense-test-",".xlsx");
         try {
-            XlsxWriter.write(file,Arrays.asList(new XlsxWriter.Row("a","2026-10-09","出差餐补","GBP","Tesco","","",1000,1,"1"),new XlsxWriter.Row("b","2026-10-10","出差餐补","EUR","REWE","","",750,1,"2")),"en");
+            XlsxWriter.write(file,Arrays.asList(new XlsxWriter.Row("a","2026-10-09","出差餐补","GBP","Tesco","","",1000,1,"1"),new XlsxWriter.Row("b","2026-10-10","出差餐补","EUR","REWE","","",750,1,"2"),new XlsxWriter.Row("c","2026-10-11","出差餐补","CNY","测试饭店","","",12800,1,"3")),"en");
             Map<String,String> content=read(file);String detail=content.get("xl/worksheets/sheet1.xml"),summary=content.get("xl/worksheets/sheet2.xml"),book=content.get("xl/workbook.xml"),styles=content.get("xl/styles.xml");
             assertTrue(book.contains("name=\"Receipts\""));assertTrue(book.contains("name=\"Summary\""));assertTrue(detail.contains("Expense type"));assertTrue(detail.contains("Travel subsistence"));assertFalse(detail.contains("出差餐补"));
-            assertTrue(detail.contains("r=\"E2\" s=\"3\"><v>10.00</v>"));assertTrue(detail.contains("r=\"E3\" s=\"4\"><v>7.50</v>"));assertTrue(styles.contains("£"));assertTrue(styles.contains("€"));
+            assertTrue(detail.contains("r=\"E2\" s=\"3\"><v>10.00</v>"));assertTrue(detail.contains("r=\"E3\" s=\"4\"><v>7.50</v>"));assertTrue(styles.contains("£"));assertTrue(styles.contains("€"));assertTrue(detail.contains("r=\"E4\" s=\"5\"><v>128.00</v>"));assertTrue(styles.contains("¥"));assertTrue(summary.contains("<v>128.00</v>"));
             assertTrue(summary.contains("Grand total"));assertTrue(summary.contains("<v>10.00</v>"));assertTrue(summary.contains("<v>7.50</v>"));assertFalse("No combined total",summary.contains("17.50"));
         } finally {file.delete();}
     }

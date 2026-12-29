@@ -10,8 +10,9 @@ const ScanCore = (() => {
       if (!response.ok) throw Error('missing ' + name);
       return name.endsWith('.txt') ? response.text() : new Uint8Array(await response.arrayBuffer());
     }
-    const [det, rec, dict] = await Promise.all(['det.onnx', 'rec.onnx', 'dict.txt'].map(asset));
-    return ReceiptOCR.createEngine({ ort, det, rec, dict });
+    const [det, rec, dict, carefulRec, carefulDict] = await Promise.all(['det.onnx', 'rec-tiny.onnx', 'dict-tiny.txt', 'rec.onnx', 'dict.txt'].map(asset));
+    // Light on the phone's CPU: the tiny model reads every line, the small one only what it was unsure about.
+    return ReceiptOCR.createEngine({ ort, det, rec, dict, careful: { rec: carefulRec, dict: carefulDict }, tuning: { detSide: 960 } });
   }
   function engine() {
     if (!enginePromise) enginePromise = initialise().catch(error => {
@@ -23,13 +24,11 @@ const ScanCore = (() => {
   async function processImage(img, { edges, quad, rotate = 0, auto }) {
     const eng = await engine();
     if (edges) {
-      const small = ReceiptOCR.scaleImage(img, 1280);
-      const area = ReceiptOCR.receiptQuad(await eng.detect(small), small.width, small.height, small);
-      return area ? area.quad.map(([x,y]) => [x / small.width, y / small.height]) : null;
+      const area = ReceiptOCR.receiptQuad(await eng.detect(img), img.width, img.height);
+      return area ? area.quad.map(([x,y]) => [x / img.width, y / img.height]) : null;
     }
     const corners = quad && quad.map(([x,y]) => [x * img.width, y * img.height]);
-    const scan = await ReceiptOCR.scanReceipt(eng, img, { crop: true, quad: corners });
-    const result = rotate ? await eng.recognize(ReceiptOCR.rotate(scan.image, (rotate % 360 + 360) % 360)) : scan;
+    const scan = await ReceiptOCR.scanReceipt(eng, img, { crop: true, quad: corners, rotate: (rotate % 360 + 360) % 360 });
     let crop = null;
     if (scan.crop && !scan.crop.skipped) {
       const normalised = scan.crop.quad.map(([x,y]) => [+(x/img.width).toFixed(5), +(y/img.height).toFixed(5)]);
@@ -37,8 +36,8 @@ const ScanCore = (() => {
     } else if (rotate) {
       crop = { quad: [[0,0],[1,0],[1,1],[0,1]], rotate, auto };
     }
-    // Never send the warped image, tensors or detection boxes back to the form.
-    return { text: result.text, quality: scan.quality, crop };
+    // Never send tensors or detection boxes back to the form.
+    return { text: scan.text, quality: scan.quality, crop };
   }
   return { engine, processImage };
 })();

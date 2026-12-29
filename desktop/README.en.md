@@ -18,6 +18,7 @@ npm run build          # builds ui/app.js and the PDF.js files (edit ui/app.src.
 npm test               # service tests: storage, import/duplicates, export, backup and restore
 npm run test:ui        # browser UI tests, including language, currency and trip countries (simulated Desktop API; needs Playwright)
 npm run test:settings  # end-to-end language and currency test in Electron (real IPC, restart, euro scanning, English export)
+npm run test:split     # splits a multi-page PDF in Electron, with real OCR and one-by-one review
 npm run smoke          # end-to-end test in Electron with real OCR
 npm run dist           # packages the NSIS Setup EXE and the ZIP into release/; then set BAOZHANG_PACKAGED=1 and run smoke against the packaged app
 ```

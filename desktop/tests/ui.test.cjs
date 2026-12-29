@@ -36,6 +36,24 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   assert.equal(await page.locator('[data-datecandidate]').count(),2);await page.locator('#editConfirmed').check();await page.locator('[data-datecandidate="2026-10-09"]').click();assert.equal(await page.locator('#editDate').inputValue(),'2026-10-09');assert.equal(await page.locator('#editConfirmed').isChecked(),false);
   assert.match(await page.locator('#editorBudget .over').innerText(),/£2\.80/);
   assert.equal(await page.locator('#mealMerchantChoices button').count(),5);
+  assert.match(await page.locator('[data-amountcandidate="12.80"] small').innerText(),/合计/);
+  if(process.env.BAOZHANG_SUGGESTION_SCREENSHOT){
+    await page.locator('#editForm').screenshot({path:process.env.BAOZHANG_SUGGESTION_SCREENSHOT});
+  }
+  await page.locator('#editConfirmed').check();
+  await page.locator('[data-merchantcandidate="ASDA"]').click();
+  assert.equal(await page.locator('#editMerchant').inputValue(),'ASDA');
+  assert.equal(await page.locator('#editConfirmed').isChecked(),false);
+  for(const cat of ['市内交通（地铁）','市外交通']){
+    await page.locator('#editCategory').selectOption(cat);
+    assert.equal(await page.locator('#mealMerchantChoices').isVisible(),false);
+    await page.locator('#editConfirmed').check();
+    await page.locator('[data-transportmerchant]').click();
+    assert.equal(await page.locator('#editMerchant').inputValue(),'Transport for London');
+    assert.equal(await page.locator('#editConfirmed').isChecked(),false);
+  }
+  await page.locator('#editCategory').selectOption('出差餐补');
+  assert.equal(await page.locator('#transportChoices').isVisible(),false);
   for(const merchant of ['Tesco','麦当劳',"Sainsbury's",'ASDA','Costco']){
    await page.locator('#editMerchant').fill('');await page.getByRole('button',{name:merchant,exact:true}).click();assert.equal(await page.locator('#editMerchant').inputValue(),merchant);
   }

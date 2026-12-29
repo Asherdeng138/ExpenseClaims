@@ -61,8 +61,10 @@ const SmartScan=(()=>{
     ctx.drawImage(im, 0, 0);
     return { width, height, data: ctx.getImageData(0, 0, width, height).data };
   }
-  const rawUrl=name=>'/preview/'+encodeURIComponent(name)+'?raw=1&v='+Date.now();
+  const rawUrl=d=>'/preview/'+encodeURIComponent(d.name)+'?raw=1&page='+(d.firstPage||0)+'&v='+Date.now();
   const isImage=d=>d&&String(d.mime||'').startsWith('image/');
+  // A single page split from a PDF is read like a photo. Its page is exported whole, so no crop is stored.
+  const canScan=d=>isImage(d)||!!d&&d.firstPage!==undefined&&d.pages===1;
   // Combine the new engine (primary) with the ML Kit result: fill a field only when they
   // agree or the other engine has nothing that contradicts it; otherwise leave it for the user.
   function merge(nw,old){
@@ -75,6 +77,7 @@ const SmartScan=(()=>{
       else if(b&&list(nw,k).slice(0,3).some(c=>same(k,c,b)))out[k]=b;
       else out[k]='';}
     const uniq=a=>[...new Set(a.filter(Boolean))];
+    out.amountKinds={...old?.amountKinds,...nw.amountKinds};
     out.amounts=uniq([...(nw.amounts||[]),...((old&&old.amounts)||[])]).slice(0,8);
     out.dates=uniq([...(nw.dates||[]),...((old&&old.dates)||[])]);
     const seen=new Set();out.dateCandidates=[...(nw.dateCandidates||[]),...((old&&old.dateCandidates)||[])].filter(c=>!seen.has(c.date)&&seen.add(c.date));
@@ -86,29 +89,38 @@ const SmartScan=(()=>{
   function draftKey(){return S.draft?(S.draft.id||S.draft.pendingId||'')+'|'+(S.draft.documents[0]?.name||''):'';}
   function setStatus(text){const el=$('smartScanStatus');if(el){el.textContent=text||'';el.classList.toggle('hidden',!text);}}
   async function run(index=0,quad=null,rotate=null){
-    const d=S.draft?.documents?.[index];if(!isImage(d))return;
+    const d=S.draft?.documents?.[index];if(!canScan(d))return;
     const key=draftKey(),token=++running;
     const current=()=>token===running&&key===draftKey()&&S.draft?.documents[index]?.name===d.name;
     S.smartScanning=true;setStatus(t('正在自动裁剪并精细识别（约 10–30 秒），可以先核对其他内容…'));
     try{
       const r = await processPhoto({
-        url: rawUrl(d.name), quad: quad || (d.crop?.auto ? null : d.crop?.quad),
+        url: rawUrl(d), quad: quad || (d.crop?.auto ? null : d.crop?.quad),
         rotate: rotate ?? (d.crop?.rotate || 0), auto: !quad
       }, current);
       if (!current() || !r) return;
-      const cropOut = r.crop;
-      S.draft.documents[index].crop = cropOut || undefined;
-      call('setCrop', index, JSON.stringify(cropOut));
+      const cropOut = isImage(d) ? r.crop : null;
+      if (isImage(d)) {
+        S.draft.documents[index].crop = cropOut || undefined;
+        call('setCrop', index, JSON.stringify(cropOut));
+      }
       if (S.modal === 'editor') Object.assign(S.draft, fieldData());
       // Without an edit history (restored draft) every filled field counts as the user's.
-      const fresh=P.parse(r.text,{currency:draftCurrency(S.draft)}),old=S.mlkitParsed||null,merged=merge(fresh,old),edited=S.userEdited||Object.fromEntries(FIELDS.map(k=>[k,!!S.draft[k]]));
+      const edited=S.userEdited||Object.fromEntries(FIELDS.map(k=>[k,!!S.draft[k]])),currency=draftCurrency(S.draft);
+      let fresh=P.parse(r.text,{currency}),old=S.mlkitParsed||null,merged=merge(fresh,old);
+      // A date found only by this closer scan can fall on a trip day: read everything again in that currency.
+      const trip=S.draft.id||edited.date||merged.date===S.draft.date?'':P.tripCurrencyOn(merged.date,S.days,S.countries);
+      if(trip&&trip!==currency){
+        S.draft.currency=trip;fresh=P.parse(r.text,{currency:trip});old=S.mlkitParsed=old&&S.draft.ocr?P.parse(S.draft.ocr,{currency:trip}):null;merged=merge(fresh,old);
+        if(currency==='CNY')S.extraWarnings=[...(S.extraWarnings||[]),P.YUAN_TRIP_NOTICE];
+      }
       for(const k of FIELDS)if(!edited[k])S.draft[k]=(k==='merchant'?P.merchantLabel(merged[k],lang()):merged[k])||'';
       S.draft.ocr=r.text;S.parsed={...fresh,...merged};
       S.warnings=[...new Set([...(r.quality?.warnings||[]),...merged.warnings,...(S.extraWarnings||[])])];
       if(cropOut)S.warnings.unshift(cropOut.auto?'已自动裁剪发票区域；如裁剪不准，请点击“调整裁剪”。原图已保留。':'已按调整后的裁剪重新识别。原图已保留。');
       if (S.modal === 'editor') refreshScanFields(edited);
-      const {date, amount, merchant, ocr} = S.draft;
-      const fields = S.modal === 'editor' ? fieldData() : {date, amount, merchant};
+      const {date, amount, merchant, ocr} = S.draft, currencyNow = draftCurrency(S.draft);
+      const fields = S.modal === 'editor' ? fieldData() : {date, amount, merchant, currency: currencyNow};
       call('updateDraft', JSON.stringify({...fields, ocr}));
     }catch(e){
       if(!current())return;
@@ -138,7 +150,7 @@ const SmartScan=(()=>{
     $('cropReset').onclick=()=>{quad=[[0,0],[1,0],[1,1],[0,1]];rotate=0;draw();};
     $('cropRotate').onclick=()=>{rotate=(rotate+90)%360;draw();};
     $('cropAuto').onclick=async()=>{const b=$('cropAuto');b.disabled=true;b.textContent=t('正在识别边缘…');
-      try{const detected=await processPhoto({url:rawUrl(d.name),edges:true},()=>box.isConnected);
+      try{const detected=await processPhoto({url:rawUrl(d),edges:true},()=>box.isConnected);
         if(!box.isConnected)return;
         if(detected)quad=detected;else toast(t('没有找到文字区域，请手动拖动四个角'));draw();}
       catch(e){toast(t('自动识别边缘失败，请手动调整'));}finally{b.disabled=false;b.textContent=t('自动识别边缘');}};
@@ -147,16 +159,16 @@ const SmartScan=(()=>{
       const full=quad.every(([x,y],i)=>Math.abs(x-[0,1,1,0][i])<0.005&&Math.abs(y-[0,0,1,1][i])<0.005);
       close();run(index,full&&!rotate?[[0,0],[1,0],[1,1],[0,1]]:quad,rotate);
     };
-    im.onload=layout;im.src=rawUrl(d.name);window.addEventListener('resize',layout);
+    im.onload=layout;im.src=rawUrl(d);window.addEventListener('resize',layout);
   }
   // Remember which fields the user changed by hand so recognition never overwrites them.
   document.addEventListener('input',e=>{const map={editDate:'date',editAmount:'amount',editMerchant:'merchant'};const k=map[e.target.id];if(k){S.userEdited=S.userEdited||{};S.userEdited[k]=true;}},true);
   document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
-    if(b.dataset.amountcandidate||b.dataset.datecandidate||b.dataset.merchantcandidate||b.dataset.mealmerchant){S.userEdited=S.userEdited||{};S.userEdited[b.dataset.amountcandidate?'amount':b.dataset.datecandidate?'date':'merchant']=true;}
+    if(b.dataset.amountcandidate||b.dataset.datecandidate||b.dataset.merchantcandidate||b.dataset.mealmerchant||b.dataset.transportmerchant){S.userEdited=S.userEdited||{};S.userEdited[b.dataset.amountcandidate?'amount':b.dataset.datecandidate?'date':'merchant']=true;}
     if(b.dataset.merchantcandidate){const i=$('editMerchant');if(i){i.value=b.dataset.merchantcandidate;const c=$('editConfirmed');if(c)c.checked=false;persistFields();}}
     if(b.dataset.crop!==undefined){e.stopPropagation();edit(+b.dataset.crop);}
   },true);
   function cancel(){ running++; S.smartScanning=false; setStatus(''); }
   function reset(){cancel();S.userEdited={};S.mlkitParsed=null;S.extraWarnings=[];}
-  return {run,edit,merge,cancel,reset,engine,isImage};
+  return {run,edit,merge,cancel,reset,engine,isImage,canScan};
 })();

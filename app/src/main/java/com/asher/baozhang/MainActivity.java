@@ -74,7 +74,9 @@ public class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
                 Uri u=request.getUrl();if(!ORIGIN.equals(u.getScheme()+"://"+u.getAuthority()))return empty();
                 if(u.getPath()!=null&&u.getPath().startsWith("/preview/")){
-                    try{String name=u.getLastPathSegment();JSONObject d=docs.describe(docs.file(name),name.endsWith(".pdf")?"application/pdf":"image/jpeg");JSONObject saved=findDocument(name);if(saved!=null&&saved.optJSONObject("crop")!=null)d.put("crop",saved.getJSONObject("crop"));boolean raw="1".equals(u.getQueryParameter("raw"));String page=u.getQueryParameter("page");Bitmap b=docs.preview(d,page==null?0:Integer.parseInt(page),raw?2400:page==null?1800:2800,raw);ByteArrayOutputStream out=new ByteArrayOutputStream();try{b.compress(Bitmap.CompressFormat.JPEG,85,out);}finally{b.recycle();}return new WebResourceResponse("image/jpeg",null,new ByteArrayInputStream(out.toByteArray()));}catch(Exception e){return empty();}
+                    try{String name=u.getLastPathSegment();boolean pdf=name.endsWith(".pdf");
+                        // No describe() here: hashing a large PDF again for every page thumbnail is slow.
+                        JSONObject d=new JSONObject().put("name",name).put("mime",pdf?"application/pdf":"image/jpeg");JSONObject saved=pdf?null:findDocument(name);if(saved!=null&&saved.optJSONObject("crop")!=null)d.put("crop",saved.getJSONObject("crop"));boolean raw="1".equals(u.getQueryParameter("raw"));String page=u.getQueryParameter("page"),width=u.getQueryParameter("w");int max=raw?2400:width!=null?Math.max(200,Math.min(2800,Integer.parseInt(width))):page==null?1800:2800;Bitmap b=docs.preview(d,page==null?0:Integer.parseInt(page),max,raw);if(b==null)return empty();ByteArrayOutputStream out=new ByteArrayOutputStream();try{b.compress(Bitmap.CompressFormat.JPEG,85,out);}finally{b.recycle();}return new WebResourceResponse("image/jpeg",null,new ByteArrayInputStream(out.toByteArray()));}catch(Exception e){return empty();}
                 }
                 if(u.getPath()!=null&&u.getPath().startsWith("/assets/ocr/"))return ocrAsset(u.getPath().substring("/assets/".length()));
                 WebResourceResponse r=loader.shouldInterceptRequest(u);return r==null?empty():r;
@@ -129,7 +131,7 @@ public class MainActivity extends Activity {
         persistDraft();
     }
     private String language(){return "en".equals(getPreferences(0).getString("language","zh"))?"en":"zh";}
-    private String currency(){return "EUR".equals(getPreferences(0).getString("currency","GBP"))?"EUR":"GBP";}
+    private String currency(){String saved=getPreferences(0).getString("currency","GBP");return ReceiptStore.CURRENCIES.contains(saved)?saved:"GBP";}
     private String text(String zh,String en){return "en".equals(language())?en:zh;}
     private JSONObject settings() throws JSONException {return new JSONObject().put("language",language()).put("currency",currency());}
     private void setCaptureName(String name){captureName=name;getPreferences(0).edit().putString("captureName",name).apply();}
@@ -171,11 +173,31 @@ public class MainActivity extends Activity {
     private void advanceBatch() throws Exception {
         JSONArray pending=draft==null?null:draft.optJSONArray("batchPending");
         if(pending==null||pending.length()==0){draft=null;persistDraft();data();return;}
-        List<JSONObject> items=new ArrayList<>();for(int i=0;i<pending.length();i++)items.add(pending.getJSONObject(i));BatchQueue.Step<JSONObject> step=BatchQueue.next(items,draft.optInt("batchIndex",0),draft.optInt("batchTotal",0));JSONObject first=step.current;pending=new JSONArray();for(JSONObject item:step.pending)pending.put(item);int index=step.index,total=step.total;String cat=draft.optString("batchCategory",draft.getString("category"));
+        // A multi-page PDF waits here until the user says which pages belong to which receipt.
+        JSONObject head=pending.getJSONObject(0);
+        if("application/pdf".equals(head.optString("mime"))&&head.optInt("pages",1)>1&&!head.optBoolean("splitDecided")){
+            String category=draft.optString("batchCategory",draft.getString("category"));int done=draft.optInt("batchIndex",0),count=draft.optInt("batchTotal",0);
+            draft=blankDraft(category).put("batchPending",pending).put("batchIndex",done).put("batchTotal",count).put("batchCategory",category).put("needsSplit",true);persistDraft();data();return;
+        }
+        List<JSONObject> items=new ArrayList<>();for(int i=0;i<pending.length();i++)items.add(pending.getJSONObject(i));BatchQueue.Step<JSONObject> step=BatchQueue.next(items,draft.optInt("batchIndex",0),draft.optInt("batchTotal",0));JSONObject first=step.current;first.remove("splitDecided");pending=new JSONArray();for(JSONObject item:step.pending)pending.put(item);int index=step.index,total=step.total;String cat=draft.optString("batchCategory",draft.getString("category"));
         draft=blankDraft(cat).put("batchPending",pending).put("batchIndex",index).put("batchTotal",total).put("batchCategory",cat).put("documents",new JSONArray().put(first)).put("needsScan",true);persistDraft();data();scanCurrent(duplicateDocument(first));
     }
+    /** Replaces the PDF at the head of the queue with one entry per receipt; sizes are consecutive page counts. */
+    private void splitPending(JSONArray values) throws Exception {
+        if(draft==null||!draft.optBoolean("needsSplit"))throw new IOException("没有待拆分的 PDF");
+        JSONArray pending=draft.getJSONArray("batchPending"),next=new JSONArray();JSONObject source=pending.getJSONObject(0);
+        int[] sizes=new int[values.length()];for(int i=0;i<sizes.length;i++)sizes[i]=values.getInt(i);
+        List<PdfSplit.Part> parts=PdfSplit.parts(source.getInt("pages"),sizes);
+        for(PdfSplit.Part part:parts){
+            JSONObject d=new JSONObject(source.toString()).put("splitDecided",true);
+            if(parts.size()>1)d.put("firstPage",part.first).put("pages",part.pages).put("sha256",PdfSplit.hash(source.getString("sha256"),part));
+            next.put(d);
+        }
+        for(int i=1;i<pending.length();i++)next.put(pending.getJSONObject(i));
+        draft.put("batchPending",next).put("batchTotal",draft.optInt("batchTotal",0)+parts.size()-1);persistDraft();advanceBatch();
+    }
     private void resumeBatch() throws Exception {
-        if(draft==null)return;
+        if(draft==null||draft.optBoolean("needsSplit"))return;
         if(draft.has("savedId")){advanceBatch();return;}
         if(draft.getJSONArray("documents").length()==0&&draft.optJSONArray("batchPending")!=null&&draft.getJSONArray("batchPending").length()>0){advanceBatch();return;}
         if(draft.optBoolean("needsScan")&&draft.getJSONArray("documents").length()>0)scanCurrent(duplicateDocument(draft.getJSONArray("documents").getJSONObject(0)));
@@ -187,8 +209,12 @@ public class MainActivity extends Activity {
         if(fields.has("ocr")){String text=fields.getString("ocr");draft.put("ocr",text.length()>100000?text.substring(0,100000):text);}
         persistDraft();
     }
-    private boolean referenced(String name) throws Exception {JSONArray all=store.list();for(int i=0;i<all.length();i++){JSONArray a=all.getJSONObject(i).getJSONArray("documents");for(int j=0;j<a.length();j++)if(name.equals(a.getJSONObject(j).getString("name")))return true;}return false;}
-    private void discard() throws Exception {if(draft!=null){JSONArray a=draft.getJSONArray("documents");for(int i=0;i<a.length();i++){String n=a.getJSONObject(i).getString("name");if(!referenced(n))docs.remove(n);}}advanceBatch();}
+    private static boolean lists(JSONArray documents,String name) throws JSONException {if(documents!=null)for(int i=0;i<documents.length();i++)if(name.equals(documents.getJSONObject(i).optString("name")))return true;return false;}
+    /** Split receipts share one PDF, so the current draft and the waiting queue count as users of a file too. */
+    private boolean referenced(String name) throws Exception {if(draft!=null&&(lists(draft.optJSONArray("documents"),name)||lists(draft.optJSONArray("batchPending"),name)))return true;JSONArray all=store.list();for(int i=0;i<all.length();i++){JSONArray a=all.getJSONObject(i).getJSONArray("documents");for(int j=0;j<a.length();j++)if(name.equals(a.getJSONObject(j).getString("name")))return true;}return false;}
+    private void discard() throws Exception {
+        if(draft!=null&&draft.optBoolean("needsSplit")){JSONArray pending=draft.getJSONArray("batchPending");String name=pending.getJSONObject(0).getString("name");pending.remove(0);draft.put("batchTotal",Math.max(0,draft.optInt("batchTotal",0)-1));persistDraft();if(!referenced(name))docs.remove(name);advanceBatch();return;}
+        if(draft!=null){JSONArray a=draft.getJSONArray("documents");draft.put("documents",new JSONArray());for(int i=0;i<a.length();i++){String n=a.getJSONObject(i).getString("name");if(!referenced(n))docs.remove(n);}}advanceBatch();}
     private void share(File[] files){try{ArrayList<Uri> uris=new ArrayList<>();for(File f:files)uris.add(FileProvider.getUriForFile(this,getPackageName()+".files",f));Intent i=new Intent(Intent.ACTION_SEND_MULTIPLE);i.setType("*/*");i.putParcelableArrayListExtra(Intent.EXTRA_STREAM,uris);ClipData clip=ClipData.newRawUri("报账文件",uris.get(0));for(int j=1;j<uris.size();j++)clip.addItem(new ClipData.Item(uris.get(j)));i.setClipData(clip);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(i,text("分享报账文件","Share expense files")));}catch(Exception e){failure(new IOException("无法打开分享界面，请使用保存到文件夹"));}}
     private void saveToFolder(Uri tree) throws Exception {
         if(lastExport==null)throw new IOException("导出文件已经失效，请重新生成");
@@ -224,6 +250,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void save(String json){submit(()->{JSONObject f=new JSONObject(json);keepFields(f);draft.put("confirmed",f.optBoolean("confirmed"));for(int i=0;i<draft.getJSONArray("documents").length();i++){JSONObject d=draft.getJSONArray("documents").getJSONObject(i);if(!docs.file(d.getString("name")).isFile())throw new IOException("附件缺失");}JSONObject saved=store.save(draft);draft.put("savedId",saved.getString("id"));persistDraft();advanceBatch();emit("toast","发票已保存");});}
         @JavascriptInterface public void edit(String id){submit(()->{if(draft!=null)throw new IOException("请先处理当前草稿");draft=store.get(id);if(draft.optLong("deletedAt")>0){draft=null;throw new IOException("请先从回收站恢复发票");}draft.put("amount",BigDecimal.valueOf(draft.getLong("amountMinor"),2).toPlainString());persistDraft();emit("draft",draft);});}
         @JavascriptInterface public void discardDraft(){submit(()->discard());}
+        @JavascriptInterface public void splitPdf(String json){submit(()->splitPending(new JSONArray(json)));}
         /** Stores crop corners for an image attachment of the current draft (null removes them). The file itself is never changed. */
         @JavascriptInterface public void setCrop(int index,String json){submit(()->{
             if(draft==null)throw new IOException("没有草稿");JSONArray a=draft.getJSONArray("documents");if(index<0||index>=a.length())throw new IOException("附件无效");

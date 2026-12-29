@@ -14,13 +14,13 @@
 → 选择费用种类 → 日期范围 → 勾选发票 → 合并 PDF + Excel
 ```
 
-- 设置里可选语言（中文 / 英式英语）和货币（英镑 GBP / 欧元 EUR），持久保存。每张发票记录自己的货币，不做汇率换算，也不产生跨货币的合计。五类费用为市内交通（地铁）、市外交通、出差餐补、办公用品、客户招待。
+- 设置里可选语言（中文 / 英式英语）和货币（英镑 GBP / 欧元 EUR / 人民币 CNY），持久保存。每张发票记录自己的货币，不做汇率换算，也不产生跨货币的合计。五类费用为市内交通（地铁）、市外交通、出差餐补、办公用品、客户招待。
 - 保存原始图片/PDF，并让导出明细与原件页码对应；识别结果必须可修改。
 - 日历独立标记出差、办公、休假，分别使用绿色、红色、蓝色，同时显示文字。
 - 两端各自存储，无账号、服务器、云同步或多人协作；票据识别在本机执行。
 - 出差餐补按票据记录，不自动生成无票补贴。餐补按“出差国家的每日标准 × 连续出差天数”累计额度，单日可超；超过整段额度只提示，不阻止保存或导出。
 - 用户已确认（2026-11-07）：标记出差时选择国家和天数。英国每天 £50（按英镑）；其他国家用《财务报销流程指南》“差旅报销申请-5”页 Hanshow 差旅费用标准里欧洲大区的“餐补（人天）”，全部按欧元（该页英国为 60 EUR，但按用户要求忽略，仍用 £50）。国家与标准写在 `parser.js` 的 `TRIP_COUNTRIES`，改动必须有新的来源。
-- 市内交通每月 £150 只对英镑适用：设置选欧元时不显示，选英镑时只统计英镑发票。
+- 市内交通每月 £150 只对英镑适用：设置选欧元或人民币时不显示，选英镑时只统计英镑发票。
 
 用户的明确需求决定目标行为；源码和测试说明当前行为；[README.md](README.md) 与 [desktop/README.md](desktop/README.md) 提供使用说明，[docs/CHANGELOG.md](docs/CHANGELOG.md) 记录改动与测试，[docs/history/](docs/history/) 保存旧版说明和验证记录。发现相互冲突时指出具体位置，并向用户确认影响需求的部分。不要通过猜测新增报销规则、汇率、类别、同步协议或验收结论。
 
@@ -42,7 +42,7 @@
 | Windows 界面 | `desktop/ui/app.src.js`、`index.html`、`style.css`、`appearance.css`、`archive-ui.js`、`calendar-budgets.js` | 批量工作台、逐张编辑、PDF.js 预览/文本读取/栅格化、批量识别队列、日历和导出 |
 | 票据解析 | `app/src/main/assets/parser.js`、`desktop/parser.cjs` | 日期/金额/商家候选值、警告、分币转换、货币格式与按币种合计、类别和筛选；两份必须相同（`tests/parser-sync.test.cjs` 检查） |
 | 语言 | `app/src/main/assets/i18n.js`、`desktop/i18n.cjs` | 以中文原文为键的英式英语对照表、带值消息的 `PATTERNS`、日期格式、页面固定文字翻译；两份必须相同。`tests/i18n.test.cjs` 扫描界面、服务、Java 和页面，任何没有英文的中文文案都会失败 |
-| 识别与裁剪 | `receipt-ocr.js`（Android assets 与 desktop 各一份，内容相同）、`app/src/main/assets/scan.js`、`scan-core.js`、`scan-worker.js`、`desktop/ui/recognition.js`、`desktop/ocr-worker.cjs` | 离线 PP-OCRv6（onnxruntime-web WASM）文字检测识别、按文字区域自动裁剪与透视矫正、方向校正；Android 先展示 ML Kit 结果，再融合精细识别结果。scan.js 串行调度并保护手填字段，scan-worker.js 在后台解码，scan-core.js 供后台和兼容路径共用。Windows 由 recognition.js 准备图片与 PDF，主进程调度 PP-OCR，失败时回退 Tesseract |
+| 识别与裁剪 | `receipt-ocr.js`（Android assets 与 desktop 各一份，内容相同）、`app/src/main/assets/scan.js`、`scan-core.js`、`scan-worker.js`、`desktop/ui/recognition.js`、`desktop/ocr-worker.cjs` | 离线 PP-OCRv6 文字检测识别、按文字区域自动裁剪与透视矫正、方向校正；整页只检测一次（缩小图），文字从原图像素读取，逐行识别。Windows 用 onnxruntime-node（CPU 多线程，最多 8 线程），无法加载时退回 onnxruntime-web WASM；Android 用 WASM，`rec-tiny.onnx` 读全部文字，只有把握不足 0.95 的行再用 `rec.onnx` 复读；Android 先展示 ML Kit 结果，再融合精细识别结果。scan.js 串行调度并保护手填字段，scan-worker.js 在后台解码，scan-core.js 供后台和兼容路径共用。Windows 由 recognition.js 准备图片与 PDF，主进程调度 PP-OCR，失败时回退 Tesseract |
 | 构建与分发 | Gradle 文件、`Build-Windows.ps1`、`build.cmd`、`desktop/tools/`、`.github/workflows/`、`tools/` | Android 工具链/签名/对齐检查；桌面 OCR 模型准备、前端打包和 EXE；GitHub 发布脚本 |
 
 界面负责交互和预览，原生桥与服务负责持久化、文件访问和业务校验。修改桥接接口时，同时检查调用方、桥、实现和测试。导出资格不能只靠前端勾选状态保证。
@@ -55,12 +55,12 @@ Windows PDF 识别先读前 3 页的文本层；某页有效文字不足 35 字�
 
 | 项目 | Android | Windows |
 | --- | --- | --- |
-| 当前版本 | `app/build.gradle`：0.4.0，versionCode 8 | `desktop/package.json`：0.5.0 |
+| 当前版本 | `app/build.gradle`：0.6.0，versionCode 10 | `desktop/package.json`：0.7.0 |
 | 平台基线 | 最低 API 26，编译/目标 API 36；arm64-v8a、x86_64 | Windows 10/11 x64，Electron NSIS 安装版（当前用户）与文件夹 ZIP；0.3.1 及以前为 portable EXE |
 | 持久化 | 应用私有目录中的 `receipts.db`、`documents/`、`draft.json` | `app.getPath('userData')/data/receipts.json`、`documents/` |
 | 元数据格式 | SQLite 版本 3（v1→v2 加归档/回收站列，v2→v3 给 `days` 加 `country`，旧出差日为空即英国）；每条记录有 `currency`、`ocr`、`documents[]`；语言和货币设置在 Activity 的 SharedPreferences | JSON `{version:1,receipts:[],days:{},tripCountries:{},settings:{language,currency}}`；`tripCountries` 只记出差日的国家代码，缺失即英国；记录有 `currency`、`blob`、`sha256`、`ocrText`、`status`、`confirmed` |
 | 待核对数据 | 当前草稿与待处理原件队列持久化在 draft.json；SQLite 只接收已确认票据 | 导入即存储，状态为 `pending/review/confirmed/failed`，可保存未确认修改 |
-| 附件组织 | 一张票据 1–30 个附件，可追加多页原件 | 一个导入文件对应一张票据；一个多页 PDF 为一条记录 |
+| 附件组织 | 一张票据 1–30 个附件，可追加多页原件；从多页 PDF 拆出的票据共用同一个文件，附件用 `firstPage`（从 0 起）和 `pages` 记录自己的页 | 一个导入文件对应一张票据；多页 PDF 由用户选择整份一张，或按页拆成多条记录（每条是只含自己页面的 PDF） |
 | 重复原件 | SHA-256 检测并提示，用户决定是否保留 | 导入/恢复按原件 SHA-256 跳过重复 |
 | PDF 合并 | 渲染为可视图像页，不保留可搜索文本、表单、链接或数字签名 | pdf-lib 复制 PDF 页面，图片嵌入；不能承诺合并文档保留原数字签名有效性 |
 | 限制 | 单附件 50 MB，批量最多 30 文件/250 MB；单 PDF 1–200 页，一次导出最多 200 页 | 单文件 50 MB，每批 1–100 个文件，一次导出最多 300 页，备份总量最多 250 MB |
@@ -70,10 +70,13 @@ Windows PDF 识别先读前 3 页的文本层；某页有效文字不足 35 字�
 
 货币与语言规则（用户已确认）：
 
-- 支持英镑和欧元两种货币，不做汇率换算。`currency` 缺失的旧记录一律视为 GBP；SQLite 无需升级版本（列一直存在且旧值都是 GBP），Windows JSON 只增加字段，`version` 保持 1，单纯加载不重写文件。
+- 支持英镑、欧元和人民币（用户 2026-12-29 要求增加），不做汇率换算。`currency` 缺失的旧记录一律视为 GBP；SQLite 无需升级版本（列一直存在且旧值都是 GBP），Windows JSON 只增加字段，`version` 保持 1，单纯加载不重写文件。
 - 已确认/已保存的发票保留自己的货币，切换设置不改动它们；Windows 未确认发票和 Android 新草稿跟随设置。编辑表单可改单张发票的货币，改后取消核对勾选，并按新货币重新生成金额候选，已填写的金额不覆盖。
 - OCR 以用户选择为准。欧元模式额外识别 `1.234,56`、`1 234,56` 和德/法/意/荷/西语的合计、税、付款、找零用词；英镑模式完全不启用这些规则。同时标有两种货币时只取所选货币；只标有另一种货币时金额照常作候选，不换算，并提示核对。欧洲语言的月份名日期尚未支持。
-- 合计按币种分开显示（`£10.00 + €5.00`）。一次导出可以混合货币：Excel 每行有货币列，金额格式带对应符号，每种货币单独合计，不产生混合总额。
+- 人民币模式用独立的 `yuanCandidates` 和 `chineseMerchants`，不影响英镑、欧元规则：实付 / 实收 / 价税合计优先于应付 / 合计；实收减找零得到实付；大写金额与小写核对，不一致时留空；`¥35`、`35.5元` 可识别，没有标记的整数不当作金额（实付 / 应付等标签后的除外）；票据其他金额有角分时，整数金额只作候选。发票商家取销售方，不取购买方。两位年份按年/月/日理解并提示。中文日期在三种货币下都识别，没有年份的只作候选。
+- 中国出差（用户已确认 2026-12-29）：`TRIP_COUNTRIES` 的 `CN` 按人民币记录，`dailyMinor` 为 0 表示暂未设置每日餐补标准，只显示累计金额，不提示剩余或超额；有标准后改这个数即可。
+- 人民币只给中国出差用（用户已确认）：发票日期落在其他国家出差日时，选人民币会提示“汇率功能还未上线”并改回当地货币，金额不换算、取消核对勾选；`ReceiptStore` 和 `service.cjs` 保存时再次拒绝。未标记出差的日期、办公和休假不限制。之后才标记出差的已保存人民币发票不会被改动，只在再次保存时提示。
+- 合计按币种分开显示（`£10.00 + €5.00 + ¥35.00`）。一次导出可以混合货币：Excel 每行有货币列，金额格式带对应符号，每种货币单独合计，不产生混合总额。
 - 中文是默认语言和存储用语：类别、警告等仍以中文保存，显示时才翻译，所以切换语言不改数据。商家、备注等用户内容不翻译。导出文件名、工作表名、表头和类别跟随语言；导出的日期保持 `YYYY-MM-DD`。英文界面新增文案必须是自然的英式英语，并加入 `i18n.js` 后复制到 `desktop/i18n.cjs`。
 - 备份恢复保留每张发票的货币，缺失按 GBP，无效值拒绝；恢复不覆盖本机设置。
 
@@ -128,7 +131,9 @@ Windows PDF 识别先读前 3 页的文本层；某页有效文字不足 35 字�
 | 变更类型 | 适用检查 | 可以证明的范围 |
 | --- | --- | --- |
 | 解析/筛选/金额 | `node --test tests/parser.test.cjs tests/parser-sync.test.cjs` | 规则提取、日期/金额校验、币种规则、各国出差额度和筛选；当前测试直接加载 Android 解析器 |
+| 人民币 / 中文日期 | `node --test tests/cny.test.cjs`；Android `node tests/settings.test.cjs`；Windows `npm run test:settings`（真实 OCR 与电子发票 PDF） | 金额、日期、商家规则、出差与额度、候选提示；测试票据均为合成，不代表真实票据的准确率 |
 | 出差国家 | Android `node tests/trips.test.cjs`；Windows `node tests/trips-ui.test.cjs`（桌面目录，先 `npm run build`） | 选国家/天数、欧元额度、货币跟随出差日、分段与英文显示；均为浏览器模拟，不含原生存储 |
+| 多页 PDF 拆分 | Android `node tests/pdf-split.test.cjs`（模拟桥接）与 `PdfSplitTest`；Windows `npm test`、`npm run build` 后 `npm run test:split` | 拆分、合并相邻页、整份、跳过、重启续接；Windows 为真实 Electron 与 OCR，Android 的 ML Kit 和文件选择器仍需设备验证 |
 | 语言/文案 | `node --test tests/i18n.test.cjs`；Android 另跑 `node tests/settings.test.cjs`；Windows 另跑 `npm run test:settings` | 中文文案都有英文、占位符一致、没有美式拼写；不能代替人工审阅英文是否自然 |
 | Android 前端 | `node --check app/src/main/assets/app.js`；有 Playwright/浏览器时 `node tests/ui.test.cjs` | 语法和浏览器模拟交互/布局；不执行原生桥、ML Kit、SQLite 或真实导出 |
 | Android Java/构建 | 已配置 JDK/SDK/Gradle 时 `gradle --no-daemon testDebugUnitTest lintRelease assembleRelease` | Java 单测、lint、编译/打包；不等于设备验收 |
@@ -166,11 +171,20 @@ Windows PDF 识别先读前 3 页的文本层；某页有效文字不足 35 字�
 归档与回收站：PDF/Excel 成功生成后可选择为本次导出的发票增加归档标记；日常列表、再次导出和餐补累计仍包含归档发票。两端有“归档与回收站”入口，可取消归档。从归档区删除会进入回收站。安卓的“全部票据 → 批量管理”也可移入回收站，按费用年月和类别筛选。安卓未归档票据的普通详情删除和 Windows 工作台删除仍为永久删除。回收站保留删除时间，30 × 24 小时内可恢复到原状态；期限不因重启或恢复备份而重新开始。到期后在启动或运行期间（约每分钟检查）清理信息和没有被其他记录引用的本机原件；程序关闭时不会执行清理，已导出的文件及独立备份不受影响。安卓数据库从 v1 非破坏升级到 v2；旧记录默认未归档。回收站记录不参与日常列表、导出及餐补统计。
 
 
-市内交通按每个自然月 £150 累计（只统计英镑发票，设置选欧元时不显示）：已归档发票仍计入，待核对及回收站发票不计入。日历、编辑预览、确认保存及导出显示全月额度与超额提示；超额只提示，仍可保存和导出。部分日期或部分勾选不会按比例缩小月额度，也不会只统计选中发票。市内交通 PDF/Excel 文件名例：`2026年10月_市内交通报账_发票合集.pdf` / `_明细汇总.xlsx`；跨月使用 `2026年10月至11月`，跨年使用 `2026年12月至2027年1月`，月份根据导出界面选择的日期范围决定，文件名不写日。其他类别继续使用起止日期；Excel 内仍保留实际发票日期及所选导出范围。
+市内交通按每个自然月 £150 累计（只统计英镑发票，设置选欧元或人民币时不显示）：已归档发票仍计入，待核对及回收站发票不计入。日历、编辑预览、确认保存及导出显示全月额度与超额提示；超额只提示，仍可保存和导出。部分日期或部分勾选不会按比例缩小月额度，也不会只统计选中发票。市内交通 PDF/Excel 文件名例：`2026年10月_市内交通报账_发票合集.pdf` / `_明细汇总.xlsx`；跨月使用 `2026年10月至11月`，跨年使用 `2026年12月至2027年1月`，月份根据导出界面选择的日期范围决定，文件名不写日。其他类别继续使用起止日期；Excel 内仍保留实际发票日期及所选导出范围。
+
+## 2026-12-29 多页 PDF 拆分
+
+- 用户要求：一份 PDF 含多张票据图片时，逐张识别、逐张确认。两端导入 2–200 页的 PDF 都先显示每页缩略图，默认每页一张；勾选“接上一页”把相邻页合成一张，也可以选整份一张。应用不自行判断哪几页属于同一张。
+- 拆分参数是每张票据的连续页数（如 `[1,1,2]`），总和必须等于总页数，原生侧/服务侧重新校验，不允许丢页。
+- Windows：`service.cjs` 的 `splitPdf` 用 pdf-lib 无损复制页面，全部写入并提交后才删除合并的原件；失败时保持原记录。输出不含时间戳，同一页的 SHA-256 稳定，再次拆分同一份 PDF 会跳过已有页。编辑页可对未确认的多页 PDF 再次“拆分 PDF”。
+- Android：等待选择时草稿带 `needsSplit`，PDF 留在 `batchPending` 首位，重启后继续询问。拆分只记录页码，不重新编码。删除附件前必须用 `referenced` 检查已存票据、当前草稿和待处理队列；预览、OCR、导出一律经 `Documents.pageRange` 取页。`PdfSplit.hash` 由文件哈希和页码得到，用于重复提示。
+- 拆出的单页与照片一样运行 PP-OCR 精细识别，但不保存裁剪，导出保留整页。
+- 没有年份的日期（如外卖单 `December 4, 1:47 PM`）只作为候选，不自动填写。
 
 ## 2026-10-11 交互与发布约束
 
-- 安卓批量导入：每个文件独立成票据；一个多页 PDF 仍是一张发票。保存或放弃当前张后进入下一张；关闭/重启保留未处理队列。追加附件仍用于同一张发票。复制失败要明确报告，识别失败保留原件供手工填写。
+- 安卓批量导入：每个文件独立成票据；轮到多页 PDF 时先询问按页拆分还是整份一张（见下条）。保存或放弃当前张后进入下一张；关闭/重启保留未处理队列。追加附件仍用于同一张发票。复制失败要明确报告，识别失败保留原件供手工填写。
 - 安卓原件在 WebView 内预览，图片和 PDF 支持旋转、缩放及分页，右上角/返回键关闭。查看旋转不改原件；查看和关闭不能重建表单并丢失用户输入。原件路由严格限制本机 documents 名称与页码。
 - Windows 支持窗口任意位置拖入实际文件或含原件字节的虚拟图片；来源只传链接时不能擅自联网获取。提供用户主动触发的微信图片粘贴入口，输入框正常粘贴文本。Electron 44 使用异步 ClipboardItem API，不能调用已删除的 readImage/writeImage。
 - Defender 本机扫描只说明对应文件在该机器上的扫描结果，不能承诺接收者浏览器或云查杀不会拦截。未知来源安装提示是 Android 系统要求。不能以关闭安全防护、增加排除项、移除下载标记或伪造受信任证书作为修复。

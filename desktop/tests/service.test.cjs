@@ -72,6 +72,24 @@ test('OCR on a receipt follows that receipt currency; manual amounts stay',async
  await store.recognized(id,{text:'Shop\nTotal €12.50'});r=store.get(id);assert.equal(r.amountMinor,1250);assert.ok(r.warnings.some(w=>w.includes('标着 €')));
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+test('renminbi is stored, scanned, exported and restored like the other currencies',async()=>{
+ const {root,store,file}=await setup();try{await store.setSettings({language:'zh',currency:'CNY'});await store.mark('2026-10-09','2026-10-09','business','CN');await store.mark('2026-10-08','2026-10-08','business','GB');
+ const {added:[id]}=await store.importFiles([file],P.CATEGORIES[2]);assert.equal(store.get(id).currency,'CNY');
+ await store.recognized(id,{text:'测试饭店\n合计：138.00\n优惠：10.00\n实付：￥128.00\n2026年10月9日 12:30'});let r=store.get(id);assert.deepEqual([r.currency,r.date,r.amountMinor,r.merchant],['CNY','2026-10-09',12800,'测试饭店'],'A receipt on a China trip day is in yuan');
+ const fields={category:r.category,amount:'128.00',merchant:r.merchant,confirmed:true};await assert.rejects(()=>store.save(id,{...fields,date:'2026-10-08',currency:'CNY'}),/汇率功能还未上线/);await assert.rejects(()=>store.save(id,{...fields,date:'2026-10-08'}),/汇率功能还未上线/);assert.equal(store.get(id).confirmed,false,'A refused save changes nothing');
+ await store.save(id,{category:r.category,date:r.date,amount:'128.00',merchant:r.merchant,confirmed:true});assert.equal((await new Store(store.root).init()).get(id).currency,'CNY');
+ const out=await store.export({category:P.CATEGORIES[2],from:'2026-10-01',to:'2026-10-31',ids:[id]},root);assert.deepEqual(out.totals,{CNY:12800});
+ const wb=new ExcelJS.Workbook();await wb.xlsx.readFile(path.join(out.folder,out.xlsxName));const sheet=wb.getWorksheet('发票明细');for(const row of [2,3])assert.deepEqual([sheet.getCell('D'+row).value,sheet.getCell('E'+row).value,sheet.getCell('D'+row).numFmt],[128,'CNY','"¥"#,##0.00']);
+ const backup=path.join(root,'cny.zip');await store.backup(backup);const target=await new Store(path.join(root,'restore')).init();await target.restore(backup);assert.equal(target.list().receipts[0].currency,'CNY');
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});
+test('China trips use yuan; yuan on any other trip day goes back to that country with a notice',async()=>{
+ const {root,store,file}=await setup();try{await store.mark('2026-10-08','2026-10-08','business','GB');await store.mark('2026-10-09','2026-10-09','business','CN');
+ const {added:[id]}=await store.importFiles([file],P.CATEGORIES[2]);await store.recognized(id,{text:'测试饭店\n合计：￥128.00\n2026年10月9日'});let r=store.get(id);assert.deepEqual([r.currency,r.amountMinor,r.merchant],['CNY',12800,'测试饭店'],'Pounds in the settings, but the date is on a China trip');assert.ok(!r.warnings.includes(P.YUAN_TRIP_NOTICE));
+ await store.setSettings({language:'zh',currency:'CNY'});await store.save(id,{category:r.category,date:'',amount:'',merchant:'',confirmed:false});await store.recognized(id,{text:'Tesco\n08/10/2026\nTOTAL £12.80'});r=store.get(id);assert.deepEqual([r.currency,r.date,r.amountMinor],['GBP','2026-10-08',1280]);assert.ok(r.warnings.includes(P.YUAN_TRIP_NOTICE));
+ await store.setSettings({language:'zh',currency:'CNY'});assert.equal(store.get(id).currency,'GBP','Choosing yuan in the settings leaves a UK trip receipt in pounds');
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});
 test('mixed-currency export totals each currency separately and follows the language',async()=>{
  const {root,store,file}=await setup();try{const other=path.join(root,'other.pdf');const second=await PDFDocument.create();second.addPage();second.setTitle('other');await fs.writeFile(other,await second.save());const {added:[a,b]}=await store.importFiles([file,other],P.CATEGORIES[2]);await store.save(a,{category:P.CATEGORIES[2],date:'2026-10-09',amount:'10.00',merchant:'Tesco',confirmed:true});await store.save(b,{category:P.CATEGORIES[2],date:'2026-10-10',amount:'7.50',merchant:'REWE',currency:'EUR',confirmed:true});
  const q={category:P.CATEGORIES[2],from:'2026-10-01',to:'2026-10-31',ids:[a,b]};let out=await store.export(q,root);assert.deepEqual(out.totals,{GBP:1000,EUR:750});assert.equal(out.totalMinor,null,'No mixed grand total');
@@ -178,5 +196,44 @@ test('ledger writes recover from brief locks and preserve the previous ledger on
   assert.deepEqual(store.settings(),updated);
   assert.deepEqual(await fs.readFile(store.file),committed);
   assert.deepEqual((await new Store(store.root).init()).settings(),updated);
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});
+
+// Pages of different sizes make it possible to tell which page ended up in which receipt.
+async function threePages(root){const pdf=await PDFDocument.create();for(const w of [300,400,500])pdf.addPage([w,600]);const file=path.join(root,'receipts.pdf');await fs.writeFile(file,await pdf.save());return file;}
+const widths=async(store,id)=>(await PDFDocument.load((await store.read(id)).bytes)).getPages().map(p=>p.getWidth());
+test('a PDF splits into one receipt per page, in order, and exports with matching page numbers',async()=>{
+ const {root,store,file}=await setup();try{
+  const {added:[other]}=await store.importFiles([file],P.CATEGORIES[2]),{added:[id]}=await store.importFiles([await threePages(root)],P.CATEGORIES[2]),old=store.attachment(store.get(id));
+  const result=await store.splitPdf(id,[1,1,1]);
+  assert.equal(result.added.length,3);assert.equal(result.duplicates,0);
+  assert.deepEqual(result.data.receipts.map(r=>r.id),[...result.added,other]);
+  assert.deepEqual(await Promise.all(result.added.map(i=>widths(store,i))),[[300],[400],[500]]);
+  assert.deepEqual(result.added.map(i=>store.get(i).filename),['receipts_第1页.pdf','receipts_第2页.pdf','receipts_第3页.pdf']);
+  for(const i of result.added){const r=store.get(i);assert.equal(r.status,'pending');assert.equal(r.confirmed,false);assert.equal(r.category,P.CATEGORIES[2]);}
+  await assert.rejects(()=>fs.access(old));
+  // Every receipt is recognised and confirmed by itself.
+  for(const [n,i] of result.added.entries()){await store.recognized(i,{text:'Tesco\n1'+n+'/10/2026\nTOTAL £'+(n+1)+'.50'});const r=store.get(i);assert.equal(r.amountMinor,(n+1)*100+50);await store.save(i,{category:r.category,date:r.date,amount:P.money(r.amountMinor),merchant:r.merchant,confirmed:true});}
+  const out=await store.export({category:P.CATEGORIES[2],from:'2026-10-10',to:'2026-10-12',ids:result.added},root);assert.equal(out.pages,3);assert.equal(out.totalMinor,150+250+350);
+  const wb=new ExcelJS.Workbook();await wb.xlsx.readFile(path.join(out.folder,out.xlsxName));assert.deepEqual([2,3,4].map(n=>wb.worksheets[0].getCell('H'+n).value),['1','2','3']);
+  const reloaded=await new Store(path.join(root,'data')).init();assert.equal(reloaded.list().receipts.length,4);
+  const backup=path.join(root,'split.zip');await store.backup(backup);assert.equal((await (await new Store(path.join(root,'other')).init()).restore(backup)).count,4);
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});
+test('consecutive pages can stay together; splitting the same PDF again skips the known pages',async()=>{
+ const {root,store}=await setup();try{
+  const file=await threePages(root),{added:[id]}=await store.importFiles([file],P.CATEGORIES[0]);await store.setSettings({language:'en',currency:'GBP'});
+  const first=await store.splitPdf(id,[1,2]);assert.deepEqual(await widths(store,first.added[1]),[400,500]);assert.equal(store.get(first.added[1]).filename,'receipts_pages 2-3.pdf');
+  const {added:[again]}=await store.importFiles([file],P.CATEGORIES[0]),second=await store.splitPdf(again,[1,1,1]);
+  assert.equal(second.duplicates,1);assert.equal(second.added.length,2);assert.equal(store.list().receipts.length,4);
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});
+test('an invalid split or a failed save leaves the combined PDF untouched',async()=>{
+ const {root,store}=await setup();try{
+  const {added:[id]}=await store.importFiles([await threePages(root)],P.CATEGORIES[2]),before=JSON.stringify(store.list()),files=await fs.readdir(store.docs);
+  for(const sizes of [null,[],[3],[1,1],[1,1,2],[0,3],[1.5,1.5],['1',2]])await assert.rejects(()=>store.splitPdf(id,sizes),/拆分方式无效/);
+  const commit=store.commit;store.commit=async()=>{throw Error('disk full');};await assert.rejects(()=>store.splitPdf(id,[1,1,1]),/disk full/);store.commit=commit;
+  assert.equal(JSON.stringify(store.list()),before);assert.deepEqual(await fs.readdir(store.docs),files);assert.deepEqual(await widths(store,id),[300,400,500]);
+  await store.save(id,{category:P.CATEGORIES[2],date:'2026-10-10',amount:'5.00',merchant:'Tesco',confirmed:true});await assert.rejects(()=>store.splitPdf(id,[1,1,1]),/尚未确认/);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });

@@ -46,6 +46,24 @@ async function recognizePhoto(source, currency, ocr) {
   }
 }
 
+// Chinese e-invoices store every label first and the values after them. Put the words back into
+// printed rows, so that a label and its value share a line.
+function printedRows(items) {
+  const words = items.filter(item => item.str.trim()).map(item => ({
+    text: item.str, x: item.transform[4], y: item.transform[5], width: item.width, height: item.height || Math.hypot(item.transform[2], item.transform[3])
+  })).sort((a, b) => b.y - a.y);
+  const rows = [];
+  for (const word of words) {
+    const row = rows.at(-1);
+    if (row && Math.abs(row[0].y - word.y) <= Math.max(2, Math.min(row[0].height, word.height) * 0.5)) row.push(word);
+    else rows.push([word]);
+  }
+  return rows.map(row => row.sort((a, b) => a.x - b.x).reduce((line, word, i) => {
+    const last = row[i - 1];
+    return line + (last && word.x - last.x - last.width > word.height * 0.2 ? ' ' : '') + word.text;
+  }, '')).join('\n');
+}
+
 export async function recognizeSource(source, currency, ocr, loadPDF, drawPDF) {
   if (source.mime !== 'application/pdf') return recognizePhoto(source, currency, ocr);
   const pdf = await loadPDF(source.bytes);
@@ -55,6 +73,7 @@ export async function recognizeSource(source, currency, ocr, loadPDF, drawPDF) {
       const page = await pdf.getPage(n);
       const content = await page.getTextContent();
       let text = content.items.map(item => item.str + (item.hasEOL ? '\n' : ' ')).join('');
+      if (currency === 'CNY' || /价\s*税\s*合\s*计/.test(text)) text = printedRows(content.items);
       if (text.replace(/\s/g, '').length < 35) {
         const canvas = await drawPDF(pdf, n, 2400);
         const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));

@@ -2,7 +2,7 @@
 
 English | [中文](user-guide.md)
 
-BaoZhang (随手报账) is an offline receipt organiser for expense claims, for Android phones and Windows PCs. This guide covers Android 0.4.0 and Windows 0.5.0. The phone and the computer each keep their own data; they do not sync.
+BaoZhang (随手报账) is an offline receipt organiser for expense claims, for Android phones and Windows PCs. This guide covers Android 0.6.0 and Windows 0.7.0. The phone and the computer each keep their own data; they do not sync.
 
 ## 1. Download and install
 
@@ -29,7 +29,7 @@ To upgrade, close the old version first, then run the new one. The ZIP, the inst
 ## 2. First steps: language and currency
 
 - **Phone**: tap the settings button at the top right ("Settings & help"). **Computer**: click "Settings" at the bottom left.
-- Choose Chinese or English (British English), and pounds (GBP) or euros (EUR). Your choices are kept after a restart.
+- Choose Chinese or English (British English), and pounds (GBP), euros (EUR) or Chinese yuan (CNY). Your choices are kept after a restart.
 - Each receipt keeps its own currency and **nothing is converted between currencies**. Changing the setting doesn't change saved receipts, and you can change the currency of a single receipt while editing it. Totals are shown per currency, e.g. `£10.00 + €5.00`.
 - Changing the language doesn't change your data. Export file names, Excel headings and expense types follow the current language.
 
@@ -42,7 +42,8 @@ Local travel (Tube), Long-distance travel, Travel subsistence, Office supplies, 
 ### Phone
 
 1. On the home screen tap "Add receipt", then choose the expense type.
-2. Tap "Take a photo", or "Import images / PDFs" (press and hold to pick several, up to 30 files at a time). Each file is one receipt; for a receipt with several pages, use "Add a photo" or "Add an attachment" while checking it.
+2. Tap "Take a photo", or "Import images / PDFs" (press and hold to pick several, up to 30 files at a time). Each image is one receipt; for a receipt with several pages, use "Add a photo" or "Add an attachment" while checking it.
+   - When one PDF holds several receipts, both apps show every page first (from Android 0.5.0 / Windows 0.6.0). Each page is one receipt by default. Tick "Continues from previous page" where a page belongs to the receipt before it, then choose "Split into N receipts and read them". If the whole PDF is one receipt, choose "Keep as one receipt". On the computer you can still choose "Split PDF" later while checking it.
 3. The app crops, straightens and reads the receipt on your phone, which takes about 10–30 seconds. If the crop is wrong, tap "Crop / straighten" and drag the four corners. The original image is always kept.
 4. Check the date, total paid and merchant. Suggestions read from the receipt appear as buttons you can tap to fill in; anything the app isn't sure of is left blank for you to fill in. Location and notes are optional.
 5. Tick "I’ve checked the date, total paid, merchant and expense type." and tap "Confirm and save". When importing several files, the next one opens automatically, and you can come back to an unfinished batch later.
@@ -69,12 +70,13 @@ Local travel (Tube), Long-distance travel, Travel subsistence, Office supplies, 
 | €40 | Poland, Italy, Greece, Spain, Portugal, Czech Republic, Slovakia, Hungary, Serbia, Romania, Bulgaria, Russia, South Africa, Croatia and other Eastern European countries |
 
 - A receipt dated on a trip day automatically switches to that country's currency. You can change it back by hand.
+- Trips to China are recorded in Chinese yuan. No daily allowance is set yet, so only the running total is shown. Exchange rates aren't available yet: on trips elsewhere, yuan is changed back to the local currency with a notice. The amount isn't converted, so please check it.
 - Allowances for Switzerland, the Nordic countries and Eastern Europe are set in euros by company policy. Receipts in local currencies (such as CHF or PLN) aren't supported yet.
 
 ## 6. Allowance reminders (reminders only; they never stop you saving or exporting)
 
 - **Travel subsistence**: allowance = the trip country's daily rate × the number of consecutive trip days; one day can go over. A change of country, or an office, leave or unmarked day, starts a new trip; crossing into a new month or year doesn't. Only confirmed subsistence receipts in that country's currency count; receipts in other currencies are only counted and mentioned.
-- **Local travel**: £150 per calendar month, counting pound receipts only; hidden while the currency setting is euros.
+- **Local travel**: £150 per calendar month, counting pound receipts only; hidden while the currency setting is euros or yuan.
 - Below the allowance you see how much is left; at the allowance it shows as fully used; above it shows as over.
 
 ## 7. Exporting a claim
@@ -135,5 +137,5 @@ The phone and the computer **don't sync with each other**; each keeps its own re
 
 - No account, no server, no cloud sync; receipts are read offline on your device. The phone app has no internet permission, and the desktop app blocks all network requests.
 - Scan results must be checked by you. In a test on about 150 real receipts, the date, amount and merchant were all right about 61% of the time.
-- Zero amounts, refunds and currencies other than pounds and euros aren't supported. Dates written with European month names (e.g. `12. März 2026`) need to be typed in.
+- Zero amounts, refunds and currencies other than pounds, euros and Chinese yuan aren't supported. Dates written with European month names (e.g. `12. März 2026`) need to be typed in.
 - Phone: 50 MB per attachment, up to 30 attachments per receipt, up to 200 pages per PDF and 200 pages per export. Computer: 50 MB per file, up to 100 files per batch, 300 pages per export, 250 MB per backup.

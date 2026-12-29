@@ -1,13 +1,15 @@
 /*
  * Offline receipt OCR shared by the Android WebView and the Windows Electron app.
- * PP-OCRv6 text detection (DB) + recognition (CTC) running on onnxruntime-web,
+ * PP-OCRv6 text detection (DB) + recognition (CTC) running on ONNX Runtime (native on Windows, WASM on Android),
  * plus receipt-area detection and perspective correction for automatic cropping.
  * Images are {data: Uint8ClampedArray RGBA, width, height}. No network access.
  */
 (function(root){
   'use strict';
-  const DET_LIMIT_MIN=736,DET_MAX_SIDE=2560,DET_THRESH=0.2,BOX_THRESH=0.45,UNCLIP=1.4,MAX_CANDIDATES=3000;
-  const REC_H=48,REC_W=320,REC_BATCH=6,DROP_SCORE=0.5;
+  const DET_THRESH=0.2,BOX_THRESH=0.45,UNCLIP=1.4,MAX_CANDIDATES=3000;
+  const REC_H=48;
+  // detSide: longest side given to text detection. Characters are always read from the original pixels.
+  const TUNING={detSide:1280,recMinW:160,rereadBelow:0.95,dropScore:0.5,smooth:4};
   const MEAN=[0.485,0.456,0.406],STD=[0.229,0.224,0.225];
 
   // ---------- geometry ----------
@@ -83,15 +85,24 @@
   function quadSize(q){return {w:Math.max(dist(q[0],q[1]),dist(q[3],q[2])),h:Math.max(dist(q[0],q[3]),dist(q[1],q[2]))};}
 
   // ---------- detection ----------
-  function detInput(img){
-    const {width:w,height:h}=img;let ratio=1;
-    if(Math.min(w,h)<DET_LIMIT_MIN)ratio=DET_LIMIT_MIN/Math.min(w,h);
-    if(Math.max(w,h)*ratio>DET_MAX_SIDE)ratio=DET_MAX_SIDE/Math.max(w,h);
-    const rw=Math.max(32,Math.round(w*ratio/32)*32),rh=Math.max(32,Math.round(h*ratio/32)*32);
-    const t=new Float32Array(3*rw*rh),s=sampler(img),px=[0,0,0],sx=w/rw,sy=h/rh,plane=rw*rh;
-    for(let y=0;y<rh;y++)for(let x=0;x<rw;x++){s((x+0.5)*sx-0.5,(y+0.5)*sy-0.5,px);const i=y*rw+x;
+  // Bilinear resize; averages neighbouring samples when shrinking, so thin and dot-matrix strokes survive.
+  function detInput(img,maxSide,smooth){
+    const {data,width:w,height:h}=img,ratio=Math.min(maxSide/Math.max(w,h),Math.max(1,736/Math.min(w,h)));
+    const rw=Math.max(32,Math.round(w*ratio/32)*32),rh=Math.max(32,Math.round(h*ratio/32)*32),plane=rw*rh,t=new Float32Array(3*plane);
+    const axis=(n,size)=>{const step=size/n,k=Math.min(smooth,Math.max(1,Math.round(step))),lo=new Int32Array(n*k),hi=new Int32Array(n*k),f=new Float32Array(n*k);
+      for(let i=0;i<n;i++)for(let j=0;j<k;j++){const v=Math.min(size-1,Math.max(0,(i+(j+0.5)/k)*step-0.5)),a=Math.floor(v),q=i*k+j;lo[q]=a;hi[q]=Math.min(a+1,size-1);f[q]=v-a;}
+      return {k,lo,hi,f};};
+    const X=axis(rw,w),Y=axis(rh,h),n=X.k*Y.k,row=new Float32Array(3*rw);
+    for(let y=0;y<rh;y++){
+      row.fill(0);
+      for(let j=0;j<Y.k;j++){const q=y*Y.k+j,a=Y.lo[q]*w,b=Y.hi[q]*w,fy=Y.f[q],gy=1-fy;
+        for(let x=0,p=0;x<rw;x++)for(let i=0;i<X.k;i++,p++){const l=X.lo[p],r=X.hi[p],fx=X.f[p],w00=(1-fx)*gy,w10=fx*gy,w01=(1-fx)*fy,w11=fx*fy,i00=(a+l)*4,i10=(a+r)*4,i01=(b+l)*4,i11=(b+r)*4;
+          row[x]+=data[i00]*w00+data[i10]*w10+data[i01]*w01+data[i11]*w11;
+          row[rw+x]+=data[i00+1]*w00+data[i10+1]*w10+data[i01+1]*w01+data[i11+1]*w11;
+          row[2*rw+x]+=data[i00+2]*w00+data[i10+2]*w10+data[i01+2]*w01+data[i11+2]*w11;}}
       // Model expects BGR channel order.
-      t[i]=(px[2]/255-MEAN[0])/STD[0];t[plane+i]=(px[1]/255-MEAN[1])/STD[1];t[2*plane+i]=(px[0]/255-MEAN[2])/STD[2];}
+      const o=y*rw;for(let x=0;x<rw;x++){t[o+x]=(row[2*rw+x]/n/255-MEAN[0])/STD[0];t[plane+o+x]=(row[rw+x]/n/255-MEAN[1])/STD[1];t[2*plane+o+x]=(row[x]/n/255-MEAN[2])/STD[2];}
+    }
     return {tensor:t,rw,rh};
   }
   function boxesFromMap(prob,mw,mh,dw,dh){
@@ -119,38 +130,39 @@
     for(let i=0;i<boxes.length-1;i++)for(let j=i;j>=0;j--){if(Math.abs(boxes[j+1].points[0][1]-boxes[j].points[0][1])<10&&boxes[j+1].points[0][0]<boxes[j].points[0][0]){[boxes[j],boxes[j+1]]=[boxes[j+1],boxes[j]];}else break;}
     return boxes;
   }
+  const inQuad=(q,[x,y])=>q.every((a,i)=>{const b=q[(i+1)%4];return (b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0])>=0;});
+  const centre=b=>[b.points.reduce((s,p)=>s+p[0],0)/4,b.points.reduce((s,p)=>s+p[1],0)/4];
 
   // ---------- recognition ----------
-  function recCrops(img,boxes){
-    return boxes.map(b=>{const q=b.points;let {w,h}=quadSize(q);w=Math.max(1,Math.round(w));h=Math.max(1,Math.round(h));
-      // Tall crops are vertical text: rotate like PaddleOCR (np.rot90).
-      const rotate=h/w>=1.5;return {box:b,q,w:rotate?h:w,h:rotate?w:h,rotate};});
+  // Corner order that makes text upright: 90 = page must turn clockwise, 270 = counter-clockwise.
+  const TURN={0:[0,1,2,3],90:[3,0,1,2],180:[2,3,0,1],270:[1,2,3,0]};
+  const turned=(q,deg)=>TURN[deg].map(i=>q[i]);
+  const isTall=b=>dist(b.points[0],b.points[3])>=1.5*dist(b.points[0],b.points[1]);
+  function recCrops(boxes,turn){
+    // On an upright page a tall box is vertical text: rotate it like PaddleOCR (np.rot90).
+    return boxes.map(b=>{const q=turned(b.points,turn||(isTall(b)?270:0)),{w,h}=quadSize(q);return {q,w:Math.max(1,w),h:Math.max(1,h)};});
   }
-  function recTensor(img,crops,imgW){
-    const t=new Float32Array(crops.length*3*REC_H*imgW),s=sampler(img),px=[0,0,0],plane=REC_H*imgW;
-    crops.forEach((c,n)=>{
-      const rw=Math.min(imgW,Math.ceil(REC_H*c.w/c.h));
-      // Map target (u,v) -> crop rectangle -> source through the homography.
-      const W0=c.rotate?c.h:c.w,H0=c.rotate?c.w:c.h,hm=homography(c.q,[[0,0],[W0,0],[W0,H0],[0,H0]]);
-      const base=n*3*plane;
-      for(let v=0;v<REC_H;v++)for(let u=0;u<imgW;u++){
-        const i=v*imgW+u;if(u>=rw){continue;}
-        let cx=(u+0.5)*c.w/rw-0.5,cy=(v+0.5)*c.h/REC_H-0.5;
-        // np.rot90 (counter-clockwise): rotated (cx,cy) comes from crop (W0-1-cy, cx).
-        if(c.rotate){const ox=W0-1-cy,oy=cx;cx=ox;cy=oy;}
-        const z=hm[6]*cx+hm[7]*cy+hm[8];s((hm[0]*cx+hm[1]*cy+hm[2])/z,(hm[3]*cx+hm[4]*cy+hm[5])/z,px);
-        t[base+i]=(px[2]/255-0.5)/0.5;t[base+plane+i]=(px[1]/255-0.5)/0.5;t[base+2*plane+i]=(px[0]/255-0.5)/0.5;
+  function recTensor(img,c,imgW,smooth){
+    const {data,width:W,height:H}=img,plane=REC_H*imgW,t=new Float32Array(3*plane);
+    const rw=Math.min(imgW,Math.ceil(REC_H*c.w/c.h)),h=homography(c.q,[[0,0],[rw,0],[rw,REC_H],[0,REC_H]]),k=Math.min(smooth,Math.max(1,Math.round(c.h/REC_H))),scale=1/(k*k*127.5);
+    for(let v=0;v<REC_H;v++)for(let u=0;u<rw;u++){
+      let r=0,g=0,b=0;
+      for(let j=0;j<k;j++)for(let i=0;i<k;i++){
+        const du=u+(i+0.5)/k,dv=v+(j+0.5)/k,z=h[6]*du+h[7]*dv+1;
+        let x=(h[0]*du+h[1]*dv+h[2])/z-0.5,y=(h[3]*du+h[4]*dv+h[5])/z-0.5;
+        x=x<0?0:x>W-1?W-1:x;y=y<0?0:y>H-1?H-1:y;
+        const x0=x|0,y0=y|0,fx=x-x0,fy=y-y0,i00=(y0*W+x0)*4,i10=x0<W-1?i00+4:i00,dn=y0<H-1?W*4:0,i01=i00+dn,i11=i10+dn,w00=(1-fx)*(1-fy),w10=fx*(1-fy),w01=(1-fx)*fy,w11=fx*fy;
+        r+=data[i00]*w00+data[i10]*w10+data[i01]*w01+data[i11]*w11;g+=data[i00+1]*w00+data[i10+1]*w10+data[i01+1]*w01+data[i11+1]*w11;b+=data[i00+2]*w00+data[i10+2]*w10+data[i01+2]*w01+data[i11+2]*w11;
       }
-    });
+      const o=v*imgW+u;t[o]=b*scale-1;t[o+plane]=g*scale-1;t[o+2*plane]=r*scale-1;
+    }
     return t;
   }
   function ctcDecode(out,dims,chars){
-    const [N,T,C]=dims,res=[];
-    for(let n=0;n<N;n++){let text='',conf=0,k=0,prev=-1;
-      for(let t=0;t<T;t++){const off=(n*T+t)*C;let best=0,bv=-Infinity;for(let c=0;c<C;c++){const v=out[off+c];if(v>bv){bv=v;best=c;}}
-        if(best!==0&&best!==prev){text+=chars[best]??'';conf+=bv;k++;}prev=best;}
-      res.push({text,score:k?conf/k:0});}
-    return res;
+    const [,T,C]=dims;let text='',conf=0,k=0,prev=-1;
+    for(let t=0;t<T;t++){const off=t*C;let best=0,bv=-Infinity;for(let c=0;c<C;c++){const v=out[off+c];if(v>bv){bv=v;best=c;}}
+      if(best!==0&&best!==prev){text+=chars[best]??'';conf+=bv;k++;}prev=best;}
+    return {text,score:k?conf/k:0};
   }
   function joinRows(lines){
     const items=lines.map(l=>{const ys=l.points.map(p=>p[1]),xs=l.points.map(p=>p[0]);return {top:Math.min(...ys),bottom:Math.max(...ys),left:Math.min(...xs),text:l.text};})
@@ -196,60 +208,76 @@
   }
 
   // ---------- engine ----------
-  async function createEngine({ort,det,rec,dict,options}){
-    const opts={executionProviders:['wasm'],graphOptimizationLevel:'all',...(options||{})};
-    const detS=await ort.InferenceSession.create(det,opts),recS=await ort.InferenceSession.create(rec,opts);
-    const chars=['blank',...(typeof dict==='string'?dict.split(/\r?\n/).filter((l,i,a)=>!(i===a.length-1&&l==='')):dict),' '];
+  async function createEngine({ort,det,rec,dict,careful,options,tuning}){
+    const opts={executionProviders:['wasm'],graphOptimizationLevel:'all',...(options||{})},T={...TUNING,...(tuning||{})};
+    const detS=await ort.InferenceSession.create(det,opts),reader=async(model,list)=>({session:await ort.InferenceSession.create(model,opts),chars:['blank',...list.split(/\r?\n/).filter((l,i,a)=>!(i===a.length-1&&l==='')),' ']});
+    // `careful` is an optional slower, more accurate model that re-reads only the uncertain lines.
+    const quick=await reader(rec,dict),second=careful?await reader(careful.rec,careful.dict):null,done=new WeakMap();
     async function detect(img){
-      const {tensor,rw,rh}=detInput(img);
+      const {tensor,rw,rh}=detInput(img,T.detSide,T.smooth);
       const out=await detS.run({[detS.inputNames[0]]:new ort.Tensor('float32',tensor,[1,3,rh,rw])});
       const m=out[detS.outputNames[0]];return boxesFromMap(m.data,m.dims[3],m.dims[2],img.width,img.height);
     }
-    async function recognizeBoxes(img,boxes){
-      const crops=recCrops(img,boxes),order=crops.map((c,i)=>i).sort((a,b)=>crops[a].w/crops[a].h-crops[b].w/crops[b].h),results=new Array(crops.length);
-      for(let s=0;s<order.length;s+=REC_BATCH){
-        const idx=order.slice(s,s+REC_BATCH),batch=idx.map(i=>crops[i]);
-        const ratio=Math.max(REC_W/REC_H,...batch.map(c=>c.w/c.h)),imgW=Math.round(REC_H*ratio);
-        const out=await recS.run({[recS.inputNames[0]]:new ort.Tensor('float32',recTensor(img,batch,imgW),[batch.length,3,REC_H,imgW])});
-        const o=out[recS.outputNames[0]];ctcDecode(o.data,o.dims,chars).forEach((r,k)=>{results[idx[k]]=r;});
+    // One line at a time: no padding to the longest line, less memory, and faster on a CPU than batches.
+    async function readLine({session,chars},img,crop){
+      const imgW=Math.max(T.recMinW,Math.ceil(REC_H*crop.w/crop.h));
+      const out=await session.run({[session.inputNames[0]]:new ort.Tensor('float32',recTensor(img,crop,imgW,T.smooth),[1,3,REC_H,imgW])});
+      const o=out[session.outputNames[0]];return ctcDecode(o.data,o.dims,chars);
+    }
+    async function recognizeBoxes(img,boxes,turn=0){
+      const crops=recCrops(boxes,turn),lines=[];
+      for(let i=0;i<boxes.length;i++){
+        // The lines sampled to find the page direction are not read twice.
+        const known=done.get(boxes[i])||{};done.set(boxes[i],known);
+        let r=known[turn];
+        if(!r){
+          r=await readLine(quick,img,crops[i]);
+          if(second&&r.score<T.rereadBelow){const again=await readLine(second,img,crops[i]);if(again.score>=r.score-0.1)r=again;}
+          known[turn]=r;
+        }
+        if(r.score>=T.dropScore&&r.text.trim())lines.push({points:boxes[i].points,...r});
       }
-      return boxes.map((b,i)=>({points:b.points,text:results[i].text,score:results[i].score})).filter(l=>l.score>=DROP_SCORE&&l.text.trim());
+      return lines;
     }
-    async function recognize(img){const boxes=await detect(img);const lines=await recognizeBoxes(img,boxes);return {lines,text:joinRows(lines),boxes};}
-    return {detect,recognize,recognizeBoxes,release:async()=>{await detS.release?.();await recS.release?.();}};
+    return {detect,recognizeBoxes,detSide:T.detSide,release:async()=>{for(const x of [detS,quick.session,second?.session])await x?.release?.();}};
   }
-  // Downscale an image (for faster detection of the receipt area).
-  function scaleImage(img,maxSide){
-    const s=Math.min(1,maxSide/Math.max(img.width,img.height));if(s===1)return img;
-    const W=Math.max(1,Math.round(img.width*s)),H=Math.max(1,Math.round(img.height*s)),out=new Uint8ClampedArray(W*H*4),smp=sampler(img),px=[0,0,0];
-    for(let y=0;y<H;y++)for(let x=0;x<W;x++){smp((x+0.5)/s-0.5,(y+0.5)/s-0.5,px);const i=(y*W+x)*4;out[i]=px[0];out[i+1]=px[1];out[i+2]=px[2];out[i+3]=255;}
-    return {data:out,width:W,height:H};
+  const meanScore=lines=>lines.length?lines.reduce((s,l)=>s+l.score,0)/lines.length:0;
+  // Which way up is the page? Reads only a few long lines in each possible direction.
+  async function pageTurn(engine,img,boxes){
+    if(!boxes.length)return 0;
+    const sideways=boxes.filter(isTall).length>boxes.length*0.5,long=b=>Math.max(dist(b.points[0],b.points[1]),dist(b.points[0],b.points[3]));
+    const sample=boxes.filter(b=>isTall(b)===sideways).sort((a,b)=>long(b)-long(a)).slice(0,6),score=async deg=>{const l=await engine.recognizeBoxes(img,sample,deg);return meanScore(l)*l.length/sample.length;};
+    const [first,second]=sideways?[270,90]:[0,180],a=await score(first);
+    return a>=0.85||a+0.03>=await score(second)?first:second;
   }
-  function rotate(img,deg){
-    if(!deg)return img;const W=deg===180?img.width:img.height,H=deg===180?img.height:img.width,out=new Uint8ClampedArray(W*H*4),src=img.data;
-    for(let y=0;y<img.height;y++)for(let x=0;x<img.width;x++){let nx,ny;if(deg===90){nx=img.height-1-y;ny=x;}else if(deg===180){nx=img.width-1-x;ny=img.height-1-y;}else{nx=y;ny=img.width-1-x;}
-      const a=(y*img.width+x)*4,b=(ny*W+nx)*4;out[b]=src[a];out[b+1]=src[a+1];out[b+2]=src[a+2];out[b+3]=255;}
-    return {data:out,width:W,height:H};
-  }
-  // Full scan: find receipt area on a reduced copy, correct perspective, OCR the corrected image.
-  async function scanReceipt(engine,img,{crop=true,quad=null}={}){
-    let info=null,work=img;
-    if(crop){
-      if(!quad){const small=scaleImage(img,1280),k=img.width/small.width;const boxes=await engine.detect(small);info=receiptQuad(boxes,small.width,small.height,small);
-        if(info){info.quad=info.quad.map(([x,y])=>[x*k,y*k]);info.lineHeight*=k;}}
-      else info={quad,areaRatio:polyArea(quad)/(img.width*img.height),touchesEdge:false};
-      // Only crop when the text region is clearly smaller than the photo.
-      if(info&&info.areaRatio<0.9){const {w,h}=quadSize(info.quad);work=warpQuad(img,info.quad,w,h);}
-      else if(info)info.skipped=true;
+  // Full scan: find the text, keep what belongs to the receipt, read it from the original pixels and
+  // put the rows together in the straightened receipt's coordinates. `rotate` (90/180/270 clockwise) skips
+  // the automatic choice of direction.
+  async function scanReceipt(engine,img,{crop=true,quad=null,rotate=0}={}){
+    let info=null,source=img,boxes;
+    if(crop&&quad){
+      info={quad,areaRatio:polyArea(quad)/(img.width*img.height),touchesEdge:false};
+      if(info.areaRatio<0.9){const {w,h}=quadSize(quad);source=warpQuad(img,quad,w,h);}else info.skipped=true;
+      boxes=await engine.detect(source);
+    }else{
+      boxes=await engine.detect(img);
+      if(crop)info=receiptQuad(boxes,img.width,img.height,img);
+      if(info&&info.areaRatio<0.9){
+        const {w,h}=quadSize(info.quad);
+        // A receipt that fills little of the photo was detected at a low resolution: look again, closer.
+        if(Math.max(w,h)<0.6*Math.max(img.width,img.height)&&Math.max(img.width,img.height)>engine.detSide){source=warpQuad(img,info.quad,w,h);boxes=await engine.detect(source);}
+        else boxes=boxes.filter(b=>inQuad(info.quad,centre(b)));
+      }else if(info)info.skipped=true;
     }
-    let result=await engine.recognize(work),rotation=0;
-    // Sideways or upside-down photos: try the other orientations and keep the most confident reading.
-    const tall=result.boxes.filter(b=>dist(b.points[0],b.points[3])>1.5*dist(b.points[0],b.points[1])).length;
-    const conf=r=>r.lines.length?r.lines.reduce((s,l)=>s+l.score,0)/r.lines.length*Math.min(1,r.lines.length/8):0;
-    const tries=tall>result.boxes.length*0.5?[90,270]:conf(result)<0.8?[180]:[];
-    for(const deg of tries){const turned=rotate(work,deg),r=await engine.recognize(turned);if(conf(r)>conf(result)+0.03){result=r;rotation=deg;work=turned;}}
-    return {...result,crop:info,rotation,quality:quality(img,info),image:work};
+    const rotation=rotate||await pageTurn(engine,source,boxes),lines=await engine.recognizeBoxes(source,boxes,rotation);
+    // Straighten the coordinates only; no pixels are resampled for this.
+    let flat=lines;
+    if(source===img&&info&&!info.skipped||rotation){
+      const q=turned(source===img&&info&&!info.skipped?info.quad:[[0,0],[source.width,0],[source.width,source.height],[0,source.height]],rotation),{w,h}=quadSize(q),m=homography([[0,0],[w,0],[w,h],[0,h]],q);
+      flat=lines.map(l=>({...l,points:turned(l.points,rotation).map(([x,y])=>{const z=m[6]*x+m[7]*y+1;return [(m[0]*x+m[1]*y+m[2])/z,(m[3]*x+m[4]*y+m[5])/z];})}));
+    }
+    return {lines:flat,boxes,text:joinRows(flat),crop:info,rotation,quality:quality(img,info)};
   }
-  const api={rotate,createEngine,scanReceipt,receiptQuad,warpQuad,quadSize,scaleImage,quality,joinRows,minAreaRect,homography,polyArea,orderClockwise};
+  const api={createEngine,scanReceipt,receiptQuad,warpQuad,quadSize,quality,joinRows,minAreaRect,homography,polyArea,orderClockwise};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ReceiptOCR=api;
 })(typeof window!=='undefined'?window:globalThis);

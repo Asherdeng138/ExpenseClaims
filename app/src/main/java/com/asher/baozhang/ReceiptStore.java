@@ -16,9 +16,9 @@ import java.util.UUID;
 
 final class ReceiptStore extends SQLiteOpenHelper {
     static final Set<String> CATEGORIES=new HashSet<>(Arrays.asList("市内交通（地铁）","市外交通","出差餐补","办公用品","客户招待"));
-    static final Set<String> CURRENCIES=new HashSet<>(Arrays.asList("GBP","EUR"));
+    static final Set<String> CURRENCIES=new HashSet<>(Arrays.asList("GBP","EUR","CNY"));
     /** Trip country codes; the same list as TRIP_COUNTRIES in parser.js (checked by tests/android-migration.test.cjs). */
-    static final Set<String> COUNTRIES=new HashSet<>(Arrays.asList("GB","NL","BE","LU","DE","FR","CH","PL","IT","AT","GR","ES","IE","PT","FI","CZ","SK","HU","SE","DK","NO","IS","RS","RO","BG","RU","ZA","HR","IL"));
+    static final Set<String> COUNTRIES=new HashSet<>(Arrays.asList("GB","CN","NL","BE","LU","DE","FR","CH","PL","IT","AT","GR","ES","IE","PT","FI","CZ","SK","HU","SE","DK","NO","IS","RS","RO","BG","RU","ZA","HR","IL"));
     ReceiptStore(Context c){super(c,"receipts.db",null,3);}
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE receipts(id TEXT PRIMARY KEY,date TEXT NOT NULL,amountMinor INTEGER NOT NULL CHECK(amountMinor>0),currency TEXT NOT NULL,category TEXT NOT NULL,merchant TEXT NOT NULL,location TEXT NOT NULL,note TEXT NOT NULL,ocr TEXT NOT NULL,documents TEXT NOT NULL,createdAt INTEGER NOT NULL,updatedAt INTEGER NOT NULL,archivedAt INTEGER NOT NULL DEFAULT 0,deletedAt INTEGER NOT NULL DEFAULT 0)");
@@ -52,6 +52,7 @@ final class ReceiptStore extends SQLiteOpenHelper {
         String merchant=r.getString("merchant").trim();if(merchant.isEmpty()||merchant.length()>200)throw new IllegalArgumentException("请填写商家或交通运营方（最多200字）");
         if(r.optString("location").length()>200||r.optString("note").length()>2000)throw new IllegalArgumentException("所在地或备注过长");
         String currency=r.optString("currency","GBP");if(!CURRENCIES.contains(currency))throw new IllegalArgumentException("货币无效");
+        if(currency.equals("CNY")&&onTripOutsideChina(date))throw new IllegalArgumentException("汇率功能还未上线，人民币目前只能用于中国出差，请改用出差国家的货币");
         JSONArray docs=r.getJSONArray("documents");if(docs.length()==0||docs.length()>30)throw new IllegalArgumentException("每张发票需要1至30个附件");
         String id=r.optString("id","");long now=System.currentTimeMillis(),created=now,archived=0;
         if(id.isEmpty()){id=r.optString("pendingId",UUID.randomUUID().toString());if(!id.matches("[a-fA-F0-9-]{36}"))throw new IllegalArgumentException("草稿编号无效");JSONArray all=list();for(int i=0;i<all.length();i++){JSONObject old=all.getJSONObject(i);if(id.equals(old.getString("id"))){if(old.optLong("deletedAt")>0)throw new IllegalArgumentException("请先从回收站恢复发票");created=old.getLong("createdAt");archived=old.optLong("archivedAt");break;}}}else {JSONObject old=get(id);if(old.optLong("deletedAt")>0)throw new IllegalArgumentException("请先从回收站恢复发票");created=old.getLong("createdAt");archived=old.optLong("archivedAt");}
@@ -59,6 +60,8 @@ final class ReceiptStore extends SQLiteOpenHelper {
         SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{db.insertWithOnConflict("receipts",null,cv,SQLiteDatabase.CONFLICT_REPLACE);db.setTransactionSuccessful();}finally{db.endTransaction();}
         return get(id);
     }
+    /** No exchange rates yet: renminbi is only for trips to China. An empty country is the UK. */
+    private boolean onTripOutsideChina(String date){try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM days WHERE date=? AND type='business' AND country<>'CN'",new String[]{date})){return c.moveToFirst();}}
     static final long RETENTION_MS=30L*24*60*60*1000;
     synchronized void archive(Set<String> ids) throws Exception {
         SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{for(String id:ids){JSONObject r=get(id);if(r.optLong("deletedAt")>0)throw new IllegalArgumentException("发票已在回收站");ContentValues v=new ContentValues();v.put("archivedAt",r.optLong("archivedAt")>0?r.getLong("archivedAt"):System.currentTimeMillis());db.update("receipts",v,"id=?",new String[]{id});}db.setTransactionSuccessful();}finally{db.endTransaction();}

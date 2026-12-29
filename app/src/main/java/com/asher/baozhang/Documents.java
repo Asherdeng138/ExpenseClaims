@@ -71,6 +71,13 @@ final class Documents {
         Bitmap rotated=Bitmap.createBitmap(raw,0,0,raw.getWidth(),raw.getHeight(),matrix,true);if(rotated!=raw)raw.recycle();
         int longSide=Math.max(rotated.getWidth(),rotated.getHeight());if(longSide>max){float ratio=max/(float)longSide;Bitmap scaled=Bitmap.createScaledBitmap(rotated,Math.max(1,Math.round(rotated.getWidth()*ratio)),Math.max(1,Math.round(rotated.getHeight()*ratio)),true);if(scaled!=rotated)rotated.recycle();return scaled;}return rotated;
     }
+    /** First (inclusive) and last (exclusive) page of this attachment within its file. */
+    static int[] pageRange(JSONObject d,int pageCount) throws IOException {
+        if(!d.has("firstPage"))return new int[]{0,pageCount};
+        int first=d.optInt("firstPage",-1),end=first+d.optInt("pages",0);
+        if(first<0||end<=first||end>pageCount)throw new IOException("页码无效");
+        return new int[]{first,end};
+    }
     static Bitmap pdfPage(PdfRenderer pdf,int index,int max){
         try(PdfRenderer.Page p=pdf.openPage(index)){
             float scale=max/(float)Math.max(p.getWidth(),p.getHeight());Bitmap b=Bitmap.createBitmap(Math.max(1,Math.round(p.getWidth()*scale)),Math.max(1,Math.round(p.getHeight()*scale)),Bitmap.Config.ARGB_8888);
@@ -110,7 +117,7 @@ final class Documents {
             StringBuilder out=new StringBuilder();File f=file(d.getString("name"));
             if(d.getString("mime").equals("application/pdf")){
                 try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer pdf=new PdfRenderer(fd)){
-                    for(int i=0;i<Math.min(3,pdf.getPageCount());i++){Bitmap b=pdfPage(pdf,i,2200);try{out.append(recognize(b,latin,chinese)).append('\n');}finally{b.recycle();}}
+                    int[] range=pageRange(d,pdf.getPageCount());for(int i=range[0];i<Math.min(range[0]+3,range[1]);i++){Bitmap b=pdfPage(pdf,i,2200);try{out.append(recognize(b,latin,chinese)).append('\n');}finally{b.recycle();}}
                 }
             }else{Bitmap b=image(f,2400);if(b==null)throw new IOException("图片解码失败");try{out.append(recognize(b,latin,chinese));}finally{b.recycle();}}
             return out.toString();

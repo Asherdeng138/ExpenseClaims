@@ -44,6 +44,7 @@ app.whenReady().then(async()=>{
  handler('save',(id,fields)=>store.save(id,fields));
  handler('recognized',(id,result)=>store.recognized(id,result));
  handler('remove',ids=>store.remove(ids));
+ handler('splitPdf',(id,sizes)=>store.splitPdf(id,sizes));
  handler('mark',(from,to,type,country)=>store.mark(from,to,type,country));
  // PP-OCRv6 (automatic crop + recognition) in a worker thread; Tesseract stays as the fallback.
  const ppocr=bytes=>new Promise((resolve,reject)=>{

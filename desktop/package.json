@@ -1,6 +1,6 @@
 {
   "name": "baozhang-desktop",
-  "version": "0.5.0",
+  "version": "0.7.0",
   "description": "iClaim 电脑端",
   "author": "Asher Deng",
   "license": "UNLICENSED",
@@ -12,12 +12,14 @@
     "start": "electron .",
     "test": "node --test tests/service.test.cjs",
     "test:ui": "node tests/ui.test.cjs && node tests/settings-ui.test.cjs && node tests/trips-ui.test.cjs",
+    "test:split": "node tests/split-ui.test.cjs",
     "test:settings": "node tests/settings-electron.test.cjs",
     "smoke": "node tests/smoke.cjs",
     "dist": "electron-builder --win nsis zip --x64"
   },
   "dependencies": {
     "tesseract.js": "6.0.1",
+    "onnxruntime-node": "1.22.0",
     "onnxruntime-web": "1.22.0",
     "pdf-lib": "1.17.1",
     "exceljs": "4.4.0",
@@ -50,7 +52,10 @@
       "vendor/**",
       "models/**",
       "THIRD-PARTY-NOTICES.txt",
-      "package.json"
+      "package.json",
+      "!node_modules/onnxruntime-node/bin/napi-v6/{darwin,linux}/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/x64/{DirectML,dxcompiler,dxil}.dll"
     ],
     "win": {
       "target": [
